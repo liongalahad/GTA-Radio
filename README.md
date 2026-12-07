@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/radio_launcher_art.png" width="144" alt="GTA Radio Live Scan icon">
+  <img src="app/src/main/res/drawable-nodpi/radio_launcher_art.png" width="144" alt="GTA Radio icon">
 </p>
 
-# GTA Radio Live Scan
+# GTA Radio
 
 Tune into the radio stations of Grand Theft Auto on Android. Pick a game, turn the dial, and drop into a station mid-broadcast, just like switching on the radio in the game.
 
