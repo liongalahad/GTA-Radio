@@ -1,0 +1,1667 @@
+[
+  {
+    "id": "gta1",
+    "title": "Grand Theft Auto",
+    "short": "GTA",
+    "year": 1997,
+    "stations": [
+      {
+        "id": "n-ct-fm",
+        "name": "N-CT FM",
+        "duration": 443,
+        "aliases": []
+      },
+      {
+        "id": "radio-76-fm",
+        "name": "Radio '76 FM",
+        "duration": 579,
+        "aliases": []
+      },
+      {
+        "id": "head-radio",
+        "name": "Head Radio",
+        "duration": 572,
+        "aliases": []
+      },
+      {
+        "id": "the-fix-fm",
+        "name": "The Fix FM",
+        "duration": 449,
+        "aliases": []
+      },
+      {
+        "id": "its-unleashed-fm",
+        "name": "It's Unleashed FM",
+        "duration": 572,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "the-fergus-buckner-show-fm",
+        "name": "The Fergus Buckner Show FM",
+        "duration": 189,
+        "aliases": []
+      },
+      {
+        "id": "brooklyn-underground-fm",
+        "name": "Brooklyn Underground FM",
+        "duration": 523,
+        "aliases": []
+      }
+    ],
+    "color": "#D2E781",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07"
+    ],
+    "aliases": [
+      "GTA 1",
+      "GTA I",
+      "original GTA",
+      "Grand Theft Auto 1997"
+    ]
+  },
+  {
+    "id": "london",
+    "title": "Grand Theft Auto: London 1969 & 1961",
+    "short": "GTA London",
+    "year": 1999,
+    "stations": [
+      {
+        "id": "bush-sounds",
+        "name": "Bush Sounds",
+        "duration": 281,
+        "aliases": []
+      },
+      {
+        "id": "heavy-heavy-monster-sound",
+        "name": "Heavy Heavy Monster Sound",
+        "duration": 344,
+        "aliases": []
+      },
+      {
+        "id": "blow-upradio",
+        "name": "Blow Upradio",
+        "duration": 114,
+        "aliases": []
+      },
+      {
+        "id": "kaleidoscope",
+        "name": "Kaleidoscope",
+        "duration": 191,
+        "aliases": []
+      },
+      {
+        "id": "sound-of-soho",
+        "name": "Sound of Soho",
+        "duration": 299,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "radio-penelope",
+        "name": "Radio Penelope",
+        "duration": 419,
+        "aliases": []
+      },
+      {
+        "id": "radio-andorra",
+        "name": "Radio Andorra",
+        "duration": 141,
+        "aliases": []
+      },
+      {
+        "id": "westminster-wireless",
+        "name": "Westminster Wireless",
+        "duration": 437,
+        "aliases": []
+      },
+      {
+        "id": "radio-7",
+        "name": "Radio 7",
+        "duration": 347,
+        "aliases": []
+      },
+      {
+        "id": "gta-pomp",
+        "name": "GTA Pomp",
+        "duration": 180,
+        "aliases": []
+      },
+      {
+        "id": "gta-spy-theme",
+        "name": "GTA Spy Theme",
+        "duration": 194,
+        "aliases": []
+      },
+      {
+        "id": "austin-allegro-chase",
+        "name": "Austin Allegro Chase",
+        "duration": 166,
+        "aliases": []
+      }
+    ],
+    "color": "#E8C791",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06"
+    ],
+    "aliases": [
+      "GTA London",
+      "GTA London 1969",
+      "GTA London 1961"
+    ]
+  },
+  {
+    "id": "gta2",
+    "title": "Grand Theft Auto 2",
+    "short": "GTA 2",
+    "year": 1999,
+    "stations": [
+      {
+        "id": "head-radio",
+        "name": "Head Radio",
+        "duration": 1440,
+        "aliases": []
+      },
+      {
+        "id": "rockstar-radio",
+        "name": "Rockstar Radio",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "krez",
+        "name": "KREZ",
+        "duration": 720,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "lo-fi-fm",
+        "name": "Lo-Fi FM",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "futuro-fm",
+        "name": "Futuro FM",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "funami-fm",
+        "name": "Funami FM",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "lithium-fm",
+        "name": "Lithium FM",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "king-130-7",
+        "name": "King 130.7",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "osmosis-fm",
+        "name": "Osmosis FM",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "heavenly-radio",
+        "name": "Heavenly Radio",
+        "duration": 720,
+        "aliases": []
+      },
+      {
+        "id": "kgbh",
+        "name": "KGBH",
+        "duration": 720,
+        "aliases": []
+      }
+    ],
+    "color": "#A4D6CD",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10"
+    ],
+    "aliases": [
+      "GTA 2",
+      "GTA II"
+    ]
+  },
+  {
+    "id": "gta3",
+    "title": "Grand Theft Auto III",
+    "short": "GTA III",
+    "year": 2001,
+    "stations": [
+      {
+        "id": "head-radio",
+        "name": "Head Radio",
+        "duration": 1407,
+        "aliases": []
+      },
+      {
+        "id": "double-clef-fm",
+        "name": "Double Clef FM",
+        "duration": 1366,
+        "aliases": [
+          "Double Clef"
+        ]
+      },
+      {
+        "id": "k-jah",
+        "name": "K-Jah",
+        "duration": 1145,
+        "aliases": [
+          "KJAH",
+          "K JAH"
+        ]
+      },
+      {
+        "id": "rise-fm",
+        "name": "Rise FM",
+        "duration": 1569,
+        "aliases": []
+      },
+      {
+        "id": "lips-106",
+        "name": "Lips 106",
+        "duration": 1315,
+        "aliases": []
+      },
+      {
+        "id": "game-fm",
+        "name": "Game Radio",
+        "duration": 945,
+        "aliases": [
+          "Game FM",
+          "Game Radio FM"
+        ]
+      },
+      {
+        "id": "msx-fm",
+        "name": "MSX FM",
+        "duration": 1501,
+        "aliases": []
+      },
+      {
+        "id": "flashback-95-6",
+        "name": "Flashback 95.6",
+        "duration": 1127,
+        "aliases": []
+      },
+      {
+        "id": "chatterbox-fm",
+        "name": "Chatterbox FM",
+        "duration": 3485,
+        "aliases": []
+      }
+    ],
+    "color": "#AFBDFA",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23"
+    ],
+    "aliases": [
+      "GTA 3",
+      "GTA III"
+    ]
+  },
+  {
+    "id": "vc",
+    "title": "Grand Theft Auto: Vice City",
+    "short": "Vice City",
+    "year": 2002,
+    "stations": [
+      {
+        "id": "wildstyle",
+        "name": "Wildstyle",
+        "duration": 4108,
+        "aliases": []
+      },
+      {
+        "id": "flash-fm",
+        "name": "Flash FM",
+        "duration": 4598,
+        "skip": [
+          [
+            4372,
+            4598
+          ]
+        ],
+        "aliases": [
+          "Flash FM",
+          "FlashFM"
+        ]
+      },
+      {
+        "id": "k-chat",
+        "name": "K-Chat",
+        "duration": 6236,
+        "aliases": []
+      },
+      {
+        "id": "fever-105",
+        "name": "Fever 105",
+        "duration": 3794,
+        "aliases": []
+      },
+      {
+        "id": "v-rock",
+        "name": "V-Rock",
+        "duration": 4137,
+        "aliases": []
+      },
+      {
+        "id": "vcpr",
+        "name": "VCPR",
+        "duration": 6223,
+        "aliases": []
+      },
+      {
+        "id": "radio-espantoso",
+        "name": "Radio Espantoso",
+        "duration": 3699,
+        "aliases": []
+      },
+      {
+        "id": "emotion-98-3",
+        "name": "Emotion 98.3",
+        "duration": 3547,
+        "aliases": []
+      },
+      {
+        "id": "wave-103",
+        "name": "Wave 103",
+        "duration": 3673,
+        "aliases": []
+      }
+    ],
+    "color": "#EEAAC8",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "24"
+    ],
+    "aliases": [
+      "GTA Vice City",
+      "Vice City",
+      "GTA VC",
+      "VC"
+    ]
+  },
+  {
+    "id": "sa",
+    "title": "Grand Theft Auto: San Andreas",
+    "short": "San Andreas",
+    "year": 2004,
+    "stations": [
+      {
+        "id": "playback-fm",
+        "name": "Playback FM",
+        "duration": 2867,
+        "aliases": []
+      },
+      {
+        "id": "k-rose",
+        "name": "K-Rose",
+        "duration": 2939,
+        "aliases": [
+          "K ROSE",
+          "KROSE"
+        ]
+      },
+      {
+        "id": "k-dst",
+        "name": "K-DST",
+        "duration": 4139,
+        "aliases": [
+          "K DST",
+          "KDST",
+          "The Dust"
+        ]
+      },
+      {
+        "id": "bounce-fm",
+        "name": "Bounce FM",
+        "duration": 4082,
+        "aliases": []
+      },
+      {
+        "id": "sf-ur",
+        "name": "SF-UR",
+        "duration": 4085,
+        "aliases": []
+      },
+      {
+        "id": "radio-los-santos",
+        "name": "Radio Los Santos",
+        "duration": 3821,
+        "aliases": []
+      },
+      {
+        "id": "radio-x",
+        "name": "Radio X",
+        "duration": 3469,
+        "aliases": [
+          "Radio X"
+        ]
+      },
+      {
+        "id": "csr-103-9",
+        "name": "CSR 103.9",
+        "duration": 2871,
+        "aliases": []
+      },
+      {
+        "id": "k-jah-west",
+        "name": "K-Jah West",
+        "duration": 3654,
+        "aliases": [
+          "KJAH West",
+          "K JAH West"
+        ]
+      },
+      {
+        "id": "master-sounds-98-3",
+        "name": "Master Sounds 98.3",
+        "duration": 3954,
+        "aliases": []
+      },
+      {
+        "id": "wctr",
+        "name": "WCTR",
+        "duration": 7534,
+        "aliases": [
+          "West Coast Talk Radio",
+          "WCTR"
+        ]
+      }
+    ],
+    "color": "#DAC68A",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22"
+    ],
+    "aliases": [
+      "GTA San Andreas",
+      "San Andreas",
+      "GTA SA",
+      "GTASA"
+    ]
+  },
+  {
+    "id": "lcs",
+    "title": "Grand Theft Auto: Liberty City Stories",
+    "short": "Liberty City Stories",
+    "year": 2005,
+    "stations": [
+      {
+        "id": "head-radio",
+        "name": "Head Radio",
+        "duration": 1597,
+        "aliases": []
+      },
+      {
+        "id": "double-clef-fm",
+        "name": "Double Clef FM",
+        "duration": 1593,
+        "darkLogo": true,
+        "aliases": [
+          "Double Clef"
+        ]
+      },
+      {
+        "id": "k-jah",
+        "name": "K-Jah",
+        "duration": 2091,
+        "aliases": [
+          "KJAH",
+          "K JAH"
+        ]
+      },
+      {
+        "id": "rise-fm",
+        "name": "Rise FM",
+        "duration": 2541,
+        "aliases": []
+      },
+      {
+        "id": "lips-106",
+        "name": "Lips 106",
+        "duration": 1679,
+        "aliases": []
+      },
+      {
+        "id": "radio-del-mundo",
+        "name": "Radio Del Mundo",
+        "duration": 2017,
+        "aliases": []
+      },
+      {
+        "id": "msx-98",
+        "name": "MSX 98",
+        "duration": 2329,
+        "aliases": []
+      },
+      {
+        "id": "flashback-fm",
+        "name": "Flashback FM",
+        "duration": 1738,
+        "aliases": []
+      },
+      {
+        "id": "the-liberty-jam",
+        "name": "The Liberty Jam",
+        "duration": 2856,
+        "aliases": []
+      },
+      {
+        "id": "lcfr",
+        "name": "LCFR",
+        "duration": 3015,
+        "darkLogo": true,
+        "aliases": []
+      }
+    ],
+    "color": "#B6C7F4",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09"
+    ],
+    "aliases": [
+      "GTA Liberty City Stories",
+      "Liberty City Stories",
+      "GTA LCS",
+      "LCS"
+    ]
+  },
+  {
+    "id": "vcs",
+    "title": "Grand Theft Auto: Vice City Stories",
+    "short": "Vice City Stories",
+    "year": 2006,
+    "stations": [
+      {
+        "id": "flash-fm",
+        "name": "Flash FM",
+        "duration": 3890,
+        "aliases": [
+          "Flash FM",
+          "FlashFM"
+        ]
+      },
+      {
+        "id": "v-rock",
+        "name": "V-Rock",
+        "duration": 3580,
+        "aliases": []
+      },
+      {
+        "id": "paradise-fm",
+        "name": "Paradise FM",
+        "duration": 2477,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "vcfl",
+        "name": "VCFL",
+        "duration": 2086,
+        "aliases": []
+      },
+      {
+        "id": "radio-espantoso",
+        "name": "Radio Espantoso",
+        "duration": 1832,
+        "aliases": []
+      },
+      {
+        "id": "emotion-98-3",
+        "name": "Emotion 98.3",
+        "duration": 4147,
+        "aliases": []
+      },
+      {
+        "id": "wave-103",
+        "name": "Wave 103",
+        "duration": 3600,
+        "aliases": []
+      },
+      {
+        "id": "fresh-105-fm",
+        "name": "Fresh 105 FM",
+        "duration": 1784,
+        "aliases": []
+      },
+      {
+        "id": "vcpr",
+        "name": "VCPR",
+        "duration": 3899,
+        "aliases": []
+      }
+    ],
+    "color": "#E9B7D5",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10"
+    ],
+    "aliases": [
+      "GTA Vice City Stories",
+      "Vice City Stories",
+      "GTA VCS",
+      "VCS"
+    ]
+  },
+  {
+    "id": "iv",
+    "title": "Grand Theft Auto IV",
+    "short": "GTA IV",
+    "year": 2008,
+    "stations": [
+      {
+        "id": "the-vibe-98-8",
+        "name": "The Vibe 98.8",
+        "duration": 5557,
+        "skip": [
+          [
+            3815,
+            5557
+          ]
+        ],
+        "aliases": [
+          "The Vibe 98.8",
+          "The Vibe FM"
+        ]
+      },
+      {
+        "id": "liberty-rock-radio",
+        "name": "Liberty Rock Radio 97.8",
+        "duration": 17294,
+        "skip": [
+          [
+            10464,
+            14872
+          ],
+          [
+            14985,
+            17294
+          ]
+        ],
+        "aliases": [
+          "Liberty Rock Radio",
+          "LRR",
+          "Liberty Rock Radio 97.8"
+        ],
+        "edition": "iv-combined"
+      },
+      {
+        "id": "radio-broker",
+        "name": "Radio Broker",
+        "duration": 7839,
+        "aliases": [],
+        "edition": "iv-combined"
+      },
+      {
+        "id": "the-journey",
+        "name": "The Journey",
+        "duration": 1772,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "massive-b",
+        "name": "Massive B Soundsystem 96.9",
+        "duration": 1959,
+        "aliases": []
+      },
+      {
+        "id": "k109-the-studio",
+        "name": "K109 The Studio",
+        "duration": 10812,
+        "skip": [
+          [
+            7265,
+            10812
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "wktt",
+        "name": "WKTT Radio",
+        "duration": 5122,
+        "aliases": [
+          "WKTT",
+          "We Know The Truth"
+        ]
+      },
+      {
+        "id": "liberty-city-hardcore",
+        "name": "Liberty City Hardcore",
+        "duration": 4105,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "the-beat-102-7",
+        "name": "The Beat 102.7",
+        "duration": 8419,
+        "skip": [
+          [
+            5682,
+            8419
+          ]
+        ],
+        "aliases": [],
+        "edition": "iv-combined"
+      },
+      {
+        "id": "jazz-nation-radio",
+        "name": "Jazz Nation Radio 108.5",
+        "duration": 2360,
+        "skip": [
+          [
+            2170,
+            2360
+          ]
+        ],
+        "aliases": [
+          "Jazz Nation Radio",
+          "JNR 108.5"
+        ]
+      },
+      {
+        "id": "electro-choc",
+        "name": "Electro-Choc",
+        "duration": 4811,
+        "skip": [
+          [
+            4386,
+            4811
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "san-juan-sounds",
+        "name": "San Juan Sounds",
+        "duration": 3942,
+        "skip": [
+          [
+            3792,
+            3942
+          ]
+        ],
+        "aliases": [],
+        "edition": "iv-combined"
+      },
+      {
+        "id": "the-classics-104-1",
+        "name": "The Classics 104.1",
+        "duration": 2723,
+        "skip": [
+          [
+            1884,
+            2723
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "if99",
+        "name": "IF99 International Funk",
+        "duration": 3412,
+        "aliases": [
+          "IF99",
+          "International Funk"
+        ]
+      },
+      {
+        "id": "tuff-gong-radio",
+        "name": "Tuff Gong Radio",
+        "duration": 2828,
+        "skip": [
+          [
+            2374,
+            2828
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "fusion-fm",
+        "name": "Fusion FM",
+        "duration": 2709,
+        "aliases": []
+      },
+      {
+        "id": "vladivostok-fm",
+        "name": "Vladivostok FM",
+        "duration": 9880,
+        "skip": [
+          [
+            8459,
+            9880
+          ]
+        ],
+        "aliases": [],
+        "edition": "iv-combined"
+      },
+      {
+        "id": "plr",
+        "name": "Public Liberty Radio",
+        "duration": 3043,
+        "aliases": [
+          "PLR",
+          "Public Liberty Radio"
+        ]
+      },
+      {
+        "id": "integrity-2-0",
+        "name": "Integrity 2.0",
+        "duration": 3290,
+        "aliases": []
+      },
+      {
+        "id": "vice-city-fm",
+        "name": "Vice City FM",
+        "duration": 8655,
+        "skip": [
+          [
+            6618,
+            8655
+          ]
+        ],
+        "aliases": [],
+        "edition": "eflc"
+      },
+      {
+        "id": "ramjam-fm",
+        "name": "RamJam FM",
+        "duration": 2914,
+        "skip": [
+          [
+            2488,
+            2914
+          ]
+        ],
+        "aliases": [],
+        "edition": "eflc"
+      },
+      {
+        "id": "self-actualization-fm",
+        "name": "Self-Actualization FM",
+        "duration": 4966,
+        "skip": [
+          [
+            1983,
+            4966
+          ]
+        ],
+        "aliases": [],
+        "edition": "eflc"
+      }
+    ],
+    "color": "#B4CCD9",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09"
+    ],
+    "aliases": [
+      "GTA IV",
+      "GTA 4",
+      "GTAIV",
+      "GTA4",
+      "Episodes from Liberty City",
+      "GTA EFLC",
+      "EFLC",
+      "The Lost and Damned",
+      "TLAD",
+      "The Ballad of Gay Tony",
+      "TBOGT"
+    ]
+  },
+  {
+    "id": "ctw",
+    "title": "Grand Theft Auto: Chinatown Wars",
+    "short": "Chinatown Wars",
+    "year": 2009,
+    "stations": [
+      {
+        "id": "sinowav-fm",
+        "name": "Sinowav FM",
+        "duration": 785,
+        "aliases": []
+      },
+      {
+        "id": "dfa",
+        "name": "DFA",
+        "duration": 918,
+        "aliases": []
+      },
+      {
+        "id": "turntables-on-the-hudson",
+        "name": "Turntables on the Hudson",
+        "duration": 960,
+        "aliases": []
+      },
+      {
+        "id": "tortoise",
+        "name": "Tortoise",
+        "duration": 1034,
+        "aliases": []
+      },
+      {
+        "id": "anvil",
+        "name": "Anvil",
+        "duration": 1097,
+        "aliases": []
+      },
+      {
+        "id": "truth-and-soul",
+        "name": "Truth & Soul",
+        "duration": 1072,
+        "aliases": []
+      },
+      {
+        "id": "dj-khalil",
+        "name": "DJ Khalil",
+        "duration": 956,
+        "aliases": []
+      },
+      {
+        "id": "prairie-cartel",
+        "name": "Prairie Cartel",
+        "duration": 954,
+        "aliases": []
+      },
+      {
+        "id": "deadmau5",
+        "name": "Deadmau5",
+        "duration": 634,
+        "aliases": []
+      },
+      {
+        "id": "ticklah",
+        "name": "Ticklah",
+        "duration": 878,
+        "aliases": []
+      },
+      {
+        "id": "alchemist",
+        "name": "Alchemist",
+        "duration": 578,
+        "aliases": []
+      }
+    ],
+    "color": "#E6A985",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09"
+    ],
+    "aliases": [
+      "GTA Chinatown Wars",
+      "Chinatown Wars",
+      "GTA CTW",
+      "CTW"
+    ]
+  },
+  {
+    "id": "v",
+    "title": "Grand Theft Auto V",
+    "short": "GTA V",
+    "year": 2013,
+    "stations": [
+      {
+        "id": "los-santos-rock-radio",
+        "name": "Los Santos Rock Radio",
+        "duration": 16960,
+        "skip": [
+          [
+            8690,
+            16960
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "non-stop-pop-fm",
+        "name": "Non-Stop-Pop FM",
+        "duration": 13879,
+        "skip": [
+          [
+            10088,
+            13879
+          ]
+        ],
+        "aliases": [
+          "Non Stop Pop",
+          "Nonstop Pop FM",
+          "Non Stop Pop FM"
+        ]
+      },
+      {
+        "id": "radio-los-santos",
+        "name": "Radio Los Santos",
+        "duration": 21385,
+        "skip": [
+          [
+            8501,
+            21385
+          ]
+        ],
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "channel-x",
+        "name": "Channel X",
+        "duration": 5510,
+        "skip": [
+          [
+            2741,
+            5510
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "wctr",
+        "name": "West Coast Talk Radio",
+        "duration": 5816,
+        "aliases": [
+          "West Coast Talk Radio",
+          "WCTR"
+        ]
+      },
+      {
+        "id": "rebel-radio",
+        "name": "Rebel Radio",
+        "duration": 4959,
+        "skip": [
+          [
+            3099,
+            4959
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "soulwax-fm",
+        "name": "Soulwax FM",
+        "duration": 3260,
+        "aliases": []
+      },
+      {
+        "id": "east-los-fm",
+        "name": "East Los FM",
+        "duration": 2703,
+        "skip": [
+          [
+            2553,
+            2703
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "west-coast-classics",
+        "name": "West Coast Classics",
+        "duration": 15513,
+        "skip": [
+          [
+            11181,
+            15513
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "blaine-county-radio",
+        "name": "Blaine County Radio",
+        "duration": 4892,
+        "aliases": []
+      },
+      {
+        "id": "blue-ark",
+        "name": "Blue Ark",
+        "duration": 8134,
+        "skip": [
+          [
+            4865,
+            8134
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "worldwide-fm",
+        "name": "Worldwide FM",
+        "duration": 18463,
+        "skip": [
+          [
+            16145,
+            18463
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "flylo-fm",
+        "name": "FlyLo FM",
+        "duration": 7770,
+        "skip": [
+          [
+            7184,
+            7770
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "the-lowdown-91-1",
+        "name": "The Lowdown 91.1",
+        "duration": 8540,
+        "skip": [
+          [
+            4311,
+            8540
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "radio-mirror-park",
+        "name": "Radio Mirror Park",
+        "duration": 12774,
+        "skip": [
+          [
+            9310,
+            12774
+          ]
+        ],
+        "aliases": []
+      },
+      {
+        "id": "space-103-2",
+        "name": "Space 103.2",
+        "duration": 11299,
+        "skip": [
+          [
+            6573,
+            11299
+          ]
+        ],
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "vinewood-boulevard-radio",
+        "name": "Vinewood Boulevard Radio",
+        "duration": 5537,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "the-lab",
+        "name": "The Lab",
+        "duration": 3457,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "blonded-los-santos",
+        "name": "blonded Los Santos 97.8 FM",
+        "duration": 6140,
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "los-santos-underground-radio",
+        "name": "Los Santos Underground Radio",
+        "duration": 16735,
+        "skip": [
+          [
+            5422,
+            16735
+          ]
+        ],
+        "darkLogo": true,
+        "aliases": []
+      },
+      {
+        "id": "ifruit-radio",
+        "name": "iFruit Radio",
+        "duration": 5202,
+        "aliases": []
+      },
+      {
+        "id": "still-slipping",
+        "name": "Still Slipping Los Santos",
+        "duration": 4365,
+        "aliases": []
+      },
+      {
+        "id": "kult-fm",
+        "name": "Kult FM 99.1",
+        "duration": 8412,
+        "skip": [
+          [
+            8262,
+            8412
+          ]
+        ],
+        "aliases": [
+          "Kult FM",
+          "KULT 99.1"
+        ]
+      },
+      {
+        "id": "music-locker",
+        "name": "The Music Locker",
+        "duration": 27246,
+        "darkLogo": true,
+        "aliases": [
+          "Music Locker Radio",
+          "The Music Locker Radio"
+        ]
+      },
+      {
+        "id": "motomami",
+        "name": "MOTOMAMI Los Santos",
+        "duration": 11760,
+        "skip": [
+          [
+            6907,
+            11760
+          ]
+        ],
+        "aliases": []
+      }
+    ],
+    "color": "#A7D9A9",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21"
+    ],
+    "aliases": [
+      "GTA V",
+      "GTA 5",
+      "GTAV",
+      "GTA5",
+      "GTA Online"
+    ]
+  },
+  {
+    "id": "vi",
+    "title": "Grand Theft Auto VI",
+    "short": "GTA VI",
+    "year": 2026,
+    "stations": [
+      {
+        "id": "flash-fm",
+        "name": "Flash FM",
+        "duration": 19645,
+        "aliases": [
+          "Flash FM",
+          "FlashFM"
+        ]
+      },
+      {
+        "id": "cocoteo-fm",
+        "name": "Cocoteo FM",
+        "duration": 6205,
+        "aliases": []
+      },
+      {
+        "id": "dirty-south-classics",
+        "name": "Dirty South Classics",
+        "duration": 10075,
+        "aliases": []
+      },
+      {
+        "id": "back-country-radio",
+        "name": "Back Country Radio",
+        "duration": 4984,
+        "aliases": []
+      },
+      {
+        "id": "afrobank-fm",
+        "name": "AfroBank FM",
+        "duration": 8402,
+        "aliases": []
+      },
+      {
+        "id": "the-chamber-106-6",
+        "name": "The Chamber 106.6",
+        "duration": 6641,
+        "aliases": []
+      },
+      {
+        "id": "vice-city-fm",
+        "name": "Vice City FM",
+        "duration": 22136,
+        "aliases": []
+      },
+      {
+        "id": "v-rock",
+        "name": "V-Rock",
+        "duration": 19235,
+        "aliases": []
+      },
+      {
+        "id": "emotion-98-3",
+        "name": "Emotion 98.3",
+        "duration": 10126,
+        "aliases": []
+      },
+      {
+        "id": "vcrr",
+        "name": "VCRR",
+        "duration": 16107,
+        "aliases": []
+      },
+      {
+        "id": "honey-fm",
+        "name": "Honey FM",
+        "duration": 19777,
+        "aliases": []
+      },
+      {
+        "id": "stockyard-fm",
+        "name": "Stockyard FM",
+        "duration": 9492,
+        "aliases": []
+      },
+      {
+        "id": "worldwide-fm",
+        "name": "Worldwide FM",
+        "duration": 7232,
+        "aliases": []
+      },
+      {
+        "id": "circoloco-records-radio",
+        "name": "CircoLoco Records Radio",
+        "duration": 6478,
+        "aliases": []
+      },
+      {
+        "id": "kaleidoscope-fm",
+        "name": "Kaleidoscope FM",
+        "duration": 5265,
+        "aliases": []
+      },
+      {
+        "id": "radio-la-ola",
+        "name": "Radio La Ola",
+        "duration": 7852,
+        "aliases": []
+      },
+      {
+        "id": "radio-on-u",
+        "name": "Radio On-U",
+        "duration": 3005,
+        "aliases": []
+      },
+      {
+        "id": "gloriana-blues-radio",
+        "name": "Gloriana Blues Radio",
+        "duration": 4834,
+        "aliases": []
+      },
+      {
+        "id": "leonida-jazz-radio",
+        "name": "Leonida Jazz Radio",
+        "duration": 10784,
+        "aliases": []
+      },
+      {
+        "id": "symphony-fm",
+        "name": "Symphony FM",
+        "duration": 8230,
+        "aliases": []
+      },
+      {
+        "id": "the-vault-radio",
+        "name": "The Vault Radio",
+        "duration": 5015,
+        "aliases": []
+      },
+      {
+        "id": "wktt",
+        "name": "WKTT",
+        "duration": 6306,
+        "aliases": [
+          "WKTT",
+          "We Know The Truth"
+        ]
+      },
+      {
+        "id": "the-wipe",
+        "name": "The Wipe",
+        "duration": 12019,
+        "aliases": []
+      },
+      {
+        "id": "the-sniper-of-la-perle",
+        "name": "The Sniper of La Perle",
+        "duration": 2387,
+        "aliases": []
+      },
+      {
+        "id": "drunk-kings",
+        "name": "Drunk Kings",
+        "duration": 2414,
+        "aliases": []
+      },
+      {
+        "id": "final-act",
+        "name": "Final Act",
+        "duration": 3063,
+        "aliases": []
+      },
+      {
+        "id": "fuck-marry-murder",
+        "name": "Fuck, Marry, Murder",
+        "duration": 3947,
+        "aliases": []
+      },
+      {
+        "id": "the-safe-trap",
+        "name": "The Safe Trap",
+        "duration": 2116,
+        "aliases": []
+      },
+      {
+        "id": "vice-city-true-stories",
+        "name": "Vice City True Stories",
+        "duration": 1465,
+        "aliases": []
+      }
+    ],
+    "color": "#E8AED0",
+    "artwork": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "27",
+      "28",
+      "29",
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36",
+      "37",
+      "38",
+      "39"
+    ],
+    "aliases": [
+      "GTA VI",
+      "GTA 6",
+      "GTAVI",
+      "GTA6"
+    ]
+  }
+]

@@ -1,0 +1,8 @@
+<resources>
+    <string name="browse_layout_heading">Browse layout</string>
+    <string name="browse_layout_gallery">Gallery</string>
+    <string name="browse_layout_original">Original</string>
+    <string name="skin_modern">Modern</string>
+    <string name="skin_retro">Classic radio</string>
+    <string name="skin_synthpop">Synthpop</string>
+</resources>

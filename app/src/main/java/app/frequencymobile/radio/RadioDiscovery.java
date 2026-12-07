@@ -1,0 +1,31 @@
+package app.frequencymobile.radio;
+
+import com.google.common.util.concurrent.ListenableFuture;
+import androidx.media3.exoplayer.source.MediaSource;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
+public interface RadioDiscovery {
+    MediaSource.Factory mediaSourceFactory();
+    record Source(String videoId, long durationMs) {}
+    record Progress(int checked, int total, boolean paused) {}
+    Source source(String stationId);
+    Set<String> availableStationIds();
+    void requestScan(String preferredGame, Set<String> favourites);
+    void updatePriority(String preferredGame, Set<String> favourites);
+    void setInUse(Object owner, boolean inUse);
+    void warmStationUrls(List<String> videoIds);
+    void reassessSource(String stationId, String videoId, Function<Source, ListenableFuture<Boolean>> buffer);
+    boolean scanRequested();
+    boolean catalogueRestoring();
+    boolean initialScanComplete();
+    void addDiscoveryListener(Runnable listener);
+    void removeDiscoveryListener(Runnable listener);
+    void recordPlayback(String stationId, String videoId);
+    String playbackFormat(String videoId);
+    String discoveryStatus();
+    String discoveryProgress();
+    Progress scanProgress();
+    String discoveryReport();
+}
