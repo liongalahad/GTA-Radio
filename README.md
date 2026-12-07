@@ -6,6 +6,8 @@
 
 Tune into the radio stations of Grand Theft Auto on Android. Pick a game, turn the dial, and drop into a station mid-broadcast, just like switching on the radio in the game.
 
+With **Android Auto**, you can tune in from your car’s display and bring the GTA radio experience to your real-life drive.
+
 ## Find your station
 
 - **Browse by game.** Find familiar stations or spin the shuffle dial to hear something new.
