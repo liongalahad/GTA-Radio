@@ -1,5 +1,6 @@
 <resources>
     <string name="tuning_effect_heading">Tuning sound</string>
+    <string name="tuning_random">Random</string>
     <string name="tuning_static">Static</string>
     <string name="tuning_dial">Radio dial</string>
     <string name="tuning_fm">FM sweep</string>
