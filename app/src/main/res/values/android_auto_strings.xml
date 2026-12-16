@@ -1,0 +1,4 @@
+<resources>
+    <string name="android_auto_heading">Android Auto</string>
+    <string name="android_auto_setup"><b>Show GTA Radio on your car screen</b>\n\n1. Open <b>Android Auto</b> in your phone’s Settings.\n\n2. Scroll to <b>About</b>, tap <b>Version</b> to expand it, then tap <b>Version and permission info</b> 10 times. Tap <b>OK</b> to enable developer settings.\n\n3. Tap <b>⋮ → Developer settings</b> and turn on <b>Unknown sources</b>. This lets Android Auto show the GitHub beta.\n\n4. Open <b>GTA Radio</b> on your phone and tap <b>Scan for radios</b>. Reconnect to Android Auto, then select <b>GTA Radio</b> from the car’s app launcher.\n\n5. If the icon is missing, go to <b>Android Auto → Customize launcher</b> on your phone. If <b>GTA Radio</b> is listed, tick it and reconnect.</string>
+</resources>

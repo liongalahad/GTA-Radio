@@ -471,23 +471,41 @@ public final class MainActivity extends Activity {
         playback.setPadding(0, dp(9), 0, dp(9));
         page.addView(playback);
         clickable(playback, "Playback details", () -> showPlaybackDetails(returnToRadio), SURFACE, 8, 0);
-        TextView creditsHeading = text(getString(R.string.credits_heading), 17, TEXT, true);
-        creditsHeading.setPadding(0, dp(16), 0, dp(6));
-        page.addView(creditsHeading);
-        page.addView(settingsCredit(R.string.credit_original_project));
-        page.addView(settingsCredit(R.string.credit_fm_sweep));
+        addSettingsInfoRow(page, R.string.android_auto_heading, returnToRadio,
+                R.string.android_auto_setup);
+        addSettingsInfoRow(page, R.string.credits_heading, returnToRadio,
+                R.string.credit_original_project, R.string.credit_fm_sweep);
         ScrollView settings = new ScrollView(this);
         settings.addView(page);
         showSheet(settings, returnToRadio ? this::showNowPlaying : null);
     }
 
-    private TextView settingsCredit(int message) {
-        TextView credit = text("", 14, MUTED, false);
-        credit.setText(getText(message));
-        credit.setLinkTextColor(ICE);
-        credit.setMovementMethod(LinkMovementMethod.getInstance());
-        credit.setPadding(0, 0, 0, dp(8));
-        return credit;
+    private void addSettingsInfoRow(LinearLayout settings, int title, boolean returnToRadio,
+                                    int... messages) {
+        String label = getString(title);
+        TextView row = text(label, 16, ICE, true);
+        row.setPadding(0, dp(9), 0, dp(9));
+        settings.addView(row);
+        clickable(row, label, () -> showSettingsInfo(label, returnToRadio, messages), SURFACE, 8, 0);
+    }
+
+    private void showSettingsInfo(String title, boolean returnToRadio, int... messages) {
+        openDialog.dismiss();
+        LinearLayout page = vertical();
+        page.addView(text(title, 24, TEXT, true));
+        for (int message : messages) {
+            TextView body = text("", 14, MUTED, false);
+            body.setText(getText(message));
+            body.setLinkTextColor(ICE);
+            if (body.getUrls().length > 0) {
+                body.setMovementMethod(LinkMovementMethod.getInstance());
+            }
+            body.setPadding(0, dp(8), 0, 0);
+            page.addView(body);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        showSheet(scroll, () -> showSettings(returnToRadio));
     }
 
     private void showDiscoveryDetails() {

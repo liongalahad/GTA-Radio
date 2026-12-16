@@ -19,5 +19,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = 'GTA Radio Live Scan'
+rootProject.name = 'GTA Radio'
 include ':app'
