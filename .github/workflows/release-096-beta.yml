@@ -1,0 +1,115 @@
+name: Build and publish GTA Radio 0.9.6 beta
+on:
+  push:
+    branches: [build/v0.9.6-beta]
+    paths: [.github/workflows/release-096-beta.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      SOURCE_SHA: af471197c66235ba2c607696480a3278fdeb42a5
+      TAG: v0.9.6-beta
+      APK: GTA-Radio-0.9.6-beta-universal.apk
+      SIGNER_SHA256: 57caf3e955d661ba62f13fbb52fff979dc7ccca26354a8541c60d978cbc618b3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Prepare a one-run signing certificate
+        shell: bash
+        run: |
+          umask 077
+          signing="$RUNNER_TEMP/release-signing"
+          mkdir -p "$signing"
+          openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 1 \
+            -subj "/CN=GTA Radio 0.9.6 beta run $GITHUB_RUN_ID/" \
+            -keyout "$signing/receiver-private.pem" -out "$signing/receiver-public.pem"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-receiver-certificate
+          path: ${{ runner.temp }}/release-signing/receiver-public.pem
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip \
+            -o android-command-line-tools.zip
+          echo '004febf4fc1c08a429c3a8bb9811ce5b48c69652  android-command-line-tools.zip' | sha1sum -c -
+          unzip -q android-command-line-tools.zip -d android-tools
+          mv android-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          printf 'y\n%.0s' {1..30} > android-license-input
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses < android-license-input
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-37.0' 'build-tools;37.0.0'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$SDK_ROOT" "$SDK_ROOT" >> "$GITHUB_ENV"
+      - name: Run unit tests and assemble the universal APK
+        run: sh gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify the universal APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          umask 077
+          signing="$RUNNER_TEMP/release-signing"
+          trap 'rm -rf "$signing"' EXIT
+          for attempt in {1..24}; do
+            if gh api --method GET "repos/$GITHUB_REPOSITORY/contents/ci-signing/$GITHUB_RUN_ID.cms.b64" \
+              -f ref="$GITHUB_REF_NAME" --jq .content > "$signing/payload.base64" 2>/dev/null; then
+              break
+            fi
+            sleep 10
+          done
+          test -s "$signing/payload.base64"
+          base64 -d "$signing/payload.base64" | base64 -d > "$signing/payload.cms"
+          openssl cms -decrypt -binary -inform DER -in "$signing/payload.cms" \
+            -recip "$signing/receiver-public.pem" -inkey "$signing/receiver-private.pem" \
+            -out "$signing/backup.zip"
+          unzip -q "$signing/backup.zip" gta-radio-beta.p12 password.txt -d "$signing"
+          signer="$(openssl pkcs12 -in "$signing/gta-radio-beta.p12" -clcerts -nokeys \
+            -passin "file:$signing/password.txt" | openssl x509 -noout -fingerprint -sha256 \
+            | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test "$signer" = "$SIGNER_SHA256"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -P 16 -f 4 \
+            app/build/outputs/apk/release/app-release-unsigned.apk "$signing/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks "$signing/gta-radio-beta.p12" --ks-key-alias gta-radio-beta \
+            --ks-pass "file:$signing/password.txt" --out "$APK" "$signing/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" \
+            > "$signing/signatures.txt"
+          grep -F "$SIGNER_SHA256" "$signing/signatures.txt"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > "$signing/badging.txt"
+          grep -F "name='app.frequencymobile.radio.youtubelivescan' versionCode='32' versionName='0.9.6 beta'" "$signing/badging.txt"
+          grep -Fx "application-label:'GTA Radio'" "$signing/badging.txt"
+          grep -Fx "sdkVersion:'26'" "$signing/badging.txt"
+          sha256sum "$APK"
+      - name: Publish the signed GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          - The app now appears as **GTA Radio**.
+          - **Settings → Android Auto** explains how to show GTA Radio on the car display.
+          - **Settings → Credits** opens the original project and audio credits in a popup.
+
+          Download the signed universal APK for Android 8.0 or newer. It uses the same signing key as 0.9.5 beta 1 and supports an in-place update from that release.
+          NOTES
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --title 'GTA Radio 0.9.6 beta' --prerelease --latest=false --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json url,isPrerelease,isDraft,assets
