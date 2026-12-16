@@ -448,12 +448,6 @@ public final class MainActivity extends Activity {
             if (button != null) ((TuningEffect) button.getTag()).save(preferences);
         });
         page.addView(tuningChoices);
-        TextView fmCredit = text("", 12, MUTED, false);
-        fmCredit.setText(getText(R.string.tuning_fm_credit));
-        fmCredit.setLinkTextColor(ICE);
-        fmCredit.setMovementMethod(LinkMovementMethod.getInstance());
-        fmCredit.setPadding(dp(8), dp(4), dp(8), dp(8));
-        page.addView(fmCredit);
         TextView sources = text("Radio library", 17, TEXT, true);
         sources.setPadding(0, dp(12), 0, dp(6));
         page.addView(sources);
@@ -477,9 +471,23 @@ public final class MainActivity extends Activity {
         playback.setPadding(0, dp(9), 0, dp(9));
         page.addView(playback);
         clickable(playback, "Playback details", () -> showPlaybackDetails(returnToRadio), SURFACE, 8, 0);
+        TextView creditsHeading = text(getString(R.string.credits_heading), 17, TEXT, true);
+        creditsHeading.setPadding(0, dp(16), 0, dp(6));
+        page.addView(creditsHeading);
+        page.addView(settingsCredit(R.string.credit_original_project));
+        page.addView(settingsCredit(R.string.credit_fm_sweep));
         ScrollView settings = new ScrollView(this);
         settings.addView(page);
         showSheet(settings, returnToRadio ? this::showNowPlaying : null);
+    }
+
+    private TextView settingsCredit(int message) {
+        TextView credit = text("", 14, MUTED, false);
+        credit.setText(getText(message));
+        credit.setLinkTextColor(ICE);
+        credit.setMovementMethod(LinkMovementMethod.getInstance());
+        credit.setPadding(0, 0, 0, dp(8));
+        return credit;
     }
 
     private void showDiscoveryDetails() {
