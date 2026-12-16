@@ -24,7 +24,22 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+        shell: bash
+        run: |
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip \
+            -o android-command-line-tools.zip
+          echo '004febf4fc1c08a429c3a8bb9811ce5b48c69652  android-command-line-tools.zip' | sha1sum -c -
+          unzip -q android-command-line-tools.zip -d android-tools
+          mv android-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          printf 'y\n%.0s' {1..30} > android-license-input
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses < android-license-input
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-37.0' 'build-tools;37.0.0'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$SDK_ROOT" "$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Test and assemble the universal APK
         run: sh gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: Sign and verify the APK
