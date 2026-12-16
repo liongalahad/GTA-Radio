@@ -523,14 +523,14 @@ public final class MainActivity extends Activity {
         details.addView(text(catalog.discovery.discoveryReport(false), 14, TEXT, false));
         int height = Math.min(370, getResources().getConfiguration().screenHeightDp / 2);
         page.addView(details, new LinearLayout.LayoutParams(MATCH, dp(height)));
-        TextView copy = text("Copy diagnostics", 15, ICE, true);
+        TextView copy = text("Copy report", 15, ICE, true);
         copy.setGravity(Gravity.CENTER);
         page.addView(copy, new LinearLayout.LayoutParams(MATCH, dp(48)));
-        clickable(copy, "Copy diagnostics", () -> {
+        clickable(copy, "Copy report", () -> {
             String report = catalog.discovery.discoveryReport(true);
             getSystemService(ClipboardManager.class)
-                    .setPrimaryClip(ClipData.newPlainText("GTA Radio diagnostics", report));
-            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
+                    .setPrimaryClip(ClipData.newPlainText("GTA Radio discovery report", report));
+            Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show();
         }, SURFACE, 8, 0);
         showSheet(page, () -> showSettings(returnToRadio));
     }

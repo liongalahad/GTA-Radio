@@ -24,23 +24,22 @@ You'll need **Android 8.0 or newer** and an internet connection. No account is r
 
 The app checks saved recordings, then tries up to three YouTube IDs per station in order. It stops at the first recording that passes the title, duration and audio checks. If none works, it can still search YouTube. The stations you can play depend on which recordings are available.
 
-## Diagnostics and updates in 0.9.7 beta
+## Discovery reports and updates in 0.9.7 beta
 
-If a scan pauses, open **Settings → Radio library → Discovery details → Copy diagnostics**. The summary groups repeated errors, lists one example for each group and is capped at 4,000 characters. It includes your phone model, Android build and language. Review it before sharing. The app does not send the report anywhere.
+If a scan pauses, open **Settings → Radio library → Discovery details → Copy report**. The summary groups repeated errors, lists one example for each group and is capped at 4,000 characters. It includes your phone model, Android build and language. Review it before sharing. The app does not send the report anywhere.
 
 When you open the phone app, it checks GitHub's latest published release at most once per day after a successful check. **Settings → Check for updates** checks immediately. Downloads require confirmation and open in your browser. Releases marked as pre-releases on GitHub are excluded.
 
-For testing, `./gradlew :app:assembleDiagnostic` builds **GTA Radio Diagnostics** with a separate application ID and local debug signing key. It starts with an empty catalogue and can coexist with the regular app. Its download prompt links to the regular app.
 
 ### Maintaining the station list
 
 [station-sources.json](app/src/main/assets/station-sources.json) contains video IDs, with the preferred upload first. For an update, keep the same station keys, use one to three distinct IDs for each and increment the integer `version`. Each video ID must appear only once across the file. Run `./gradlew :app:testDebugUnitTest` before publishing.
 
-At the start of a scan, the app checks for a newer list if the last successful check was at least seven days ago. Regular builds read from `main` and the diagnostic build reads from `diagnostics-and-updates-0.9.7`. Partial, invalid or older lists are ignored. The APK includes a local copy so a GitHub outage does not prevent station checks. The list contains no audio. YouTube access is still required.
+At the start of a scan, the app checks for a newer list if the last successful check was at least seven days ago. The app reads from the main branch. Partial, invalid or older lists are ignored. The APK includes a local copy so a GitHub outage does not prevent station checks. The list contains no audio. YouTube access is still required.
 
 ## Get the app
 
-Download the signed universal APK from [GTA Radio 0.9.6 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.6-beta).
+Download the signed universal APK from [GTA Radio 0.9.7 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.7-beta).
 
 To build the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
 

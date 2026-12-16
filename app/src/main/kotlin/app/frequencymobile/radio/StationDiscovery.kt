@@ -523,7 +523,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     fun report(compact: Boolean): String {
         val snapshot = saved
         val device = buildString {
-            appendLine("GTA Radio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TYPE})")
+            appendLine("GTA Radio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("${Build.MANUFACTURER} ${Build.MODEL} · ${Locale.getDefault().toLanguageTag()}")
             appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.CODENAME}) · ${Build.ID}")
             append("API ${Build.VERSION.SDK_INT} · preview SDK ${Build.VERSION.PREVIEW_SDK_INT}")
