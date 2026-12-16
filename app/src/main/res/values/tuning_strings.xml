@@ -4,5 +4,4 @@
     <string name="tuning_dial">Radio dial</string>
     <string name="tuning_fm">FM sweep</string>
     <string name="tuning_off">Off</string>
-    <string name="tuning_fm_credit">FM sweep adapted from <a href="https://freesound.org/s/805393/">Nicholas A. Judy (designerschoice)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></string>
 </resources>

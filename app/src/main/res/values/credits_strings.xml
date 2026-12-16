@@ -1,0 +1,5 @@
+<resources>
+    <string name="credits_heading">Credits</string>
+    <string name="credit_original_project"><a href="https://github.com/ShrikarT/gta-radio-player">GTA Radio Player by ShrikarT</a> inspired this app. Parts of the code, artwork and station catalogue were adapted from the original project.</string>
+    <string name="credit_fm_sweep">FM sweep uses an edited excerpt of <a href="https://freesound.org/s/805393/">COMRadio_Tuning, FM Radio_Nicholas Judy_TDC by Nicholas A. Judy</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</string>
+</resources>
