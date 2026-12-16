@@ -96,7 +96,7 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
     override fun discoveryStatus() = discovery.status()
     override fun discoveryProgress() = discovery.progressText()
     override fun scanProgress() = discovery.scanProgress()
-    override fun discoveryReport() = discovery.report()
+    override fun discoveryReport(compact: Boolean) = discovery.report(compact)
 
     override fun mediaSourceFactory() = ProgressiveMediaSource.Factory(DataSource.Factory {
         val resolver = StationResolver()
@@ -189,10 +189,18 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     private class Request(val mutex: Mutex = Mutex(), var users: Int = 0)
 
     suspend fun search(query: String): List<VideoCandidate> = withTimeoutOrNull(18_000) {
-        val response = tube.search(YouTubeClient.WEB, query = query, setLogin = false)
-        if (response.status.value != 200) throw IOException("Search returned HTTP ${response.status.value}.")
-        searchCandidates(response.body<JsonObject>())
-    } ?: throw IOException("Search timed out.")
+        val response = try {
+            tube.search(YouTubeClient.WEB, query = query, setLogin = false)
+        } catch (error: Exception) {
+            throw TemporaryStationCheck(failureDetail("Search request", error))
+        }
+        if (response.status.value != 200) throw TemporaryStationCheck("Search · HTTP ${response.status.value}")
+        try {
+            searchCandidates(response.body<JsonObject>())
+        } catch (error: Exception) {
+            throw TemporaryStationCheck(failureDetail("Search parsing", error))
+        }
+    } ?: throw TemporaryStationCheck("Search · timed out after 18 s")
 
     suspend fun warmAudio(id: String) {
         val network = connectivity?.activeNetwork ?: return
@@ -253,7 +261,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
             withTimeoutOrNull(25_000) {
                 extractor.extract(id, ContentHints(wantVideo = false), audioQuality = AudioQuality.MP4)
                     ?: throw SourceUnavailable("No audio stream.", false)
-            } ?: throw IOException("Opening the recording timed out.")
+            } ?: throw java.net.SocketTimeoutException("Opening the recording timed out.")
         } catch (error: StreamResolveException) {
             val restricted = error.reason in setOf(StreamResolveException.Reason.UNAVAILABLE,
                 StreamResolveException.Reason.AGE_RESTRICTED)

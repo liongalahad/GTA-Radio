@@ -1,16 +1,15 @@
 package app.frequencymobile.radio
 
-import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 internal fun searchCandidates(root: JsonObject): List<VideoCandidate> {
-    val contents = root.obj("contents") ?: throw IOException("Discovery returned no result page.")
+    val contents = root.obj("contents") ?: throw TemporaryStationCheck("Search parsing · missing result page")
     val primary = contents.obj("twoColumnSearchResultsRenderer")?.obj("primaryContents") ?: contents
     val sections = primary.obj("sectionListRenderer")?.array("contents")
-        ?: throw IOException("The YouTube search response changed.")
+        ?: throw TemporaryStationCheck("Search parsing · unexpected result layout")
     return sections.asSequence()
         .mapNotNull { (it as? JsonObject)?.obj("itemSectionRenderer")?.array("contents") }
         .flatMap { it.asSequence() }

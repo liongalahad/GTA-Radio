@@ -3,6 +3,7 @@ package app.frequencymobile.radio
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.util.UnstableApi
@@ -270,7 +271,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         } catch (error: Exception) {
             val liveRecord = saved.records[station.id]
             val attempts = if (liveRecord?.checkedCycle == cycle) liveRecord.attempts + 1 else 1
-            val reason = (error as? TemporaryStationCheck)?.detail ?: "Could not complete search"
+            val reason = failureDetail("Station check", error)
             return (liveRecord ?: StationRecord(SourceStatus.UNAVAILABLE, reason))
                 .copy(reason = reason, retryAfter = delayUntil(), attempts = attempts)
         }
@@ -354,9 +355,9 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             youtube.directAudio(candidate.video.id, refresh)
         } catch (error: SourceUnavailable) {
             return if (error.permanent) AudioCheck.Ineligible(error.message ?: "Source unavailable")
-                else AudioCheck.Retry("Audio resolution did not complete")
-        } catch (_: IOException) {
-            return AudioCheck.Retry("Audio resolution did not complete")
+                else AudioCheck.Retry("Audio extraction · ${error.message}")
+        } catch (error: Exception) {
+            return AudioCheck.Retry(failureDetail("Audio extraction", error))
         }
         val metadata = stream.mediaMetadata ?: return AudioCheck.Retry("Recording metadata unavailable")
         val actual = candidate.video.copy(title = metadata.title ?: candidate.video.title,
@@ -366,8 +367,8 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         return try {
             youtube.checkTransfer(stream)
             AudioCheck.Verified(verified)
-        } catch (_: IOException) {
-            AudioCheck.Retry("Audio endpoint could not be verified")
+        } catch (error: Exception) {
+            AudioCheck.Retry(failureDetail("Audio transfer", error))
         }
     }
 
@@ -470,13 +471,29 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         }
     }
 
-    fun report(): String {
+    fun report(compact: Boolean): String {
         val snapshot = saved
-        if (!restored) return status()
+        val device = buildString {
+            appendLine("GTA Radio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TYPE})")
+            appendLine("${Build.MANUFACTURER} ${Build.MODEL} · ${Locale.getDefault().toLanguageTag()}")
+            appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.CODENAME}) · ${Build.ID}")
+            append("API ${Build.VERSION.SDK_INT} · preview SDK ${Build.VERSION.PREVIEW_SDK_INT}")
+        }
+        if (!restored) return "$device\n${status()}".take(4000)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         fun timestamp(value: Long) = if (value == 0L) "Pending" else formatter.format(Date(value))
-        return buildString {
+        val header = buildString {
+            appendLine(device)
             appendLine(status())
+            snapshot.scanProgress(requested)?.let {
+                appendLine("${it.checked}/${master.size} checked · ${it.available} playable")
+                val failed = snapshot.records.values.filter { record ->
+                    record.checkedCycle == snapshot.cycle && record.retryAfter > 0
+                }
+                appendLine("${failed.size} temporary failures · ${failed.count { record ->
+                    record.attempts >= MAX_ATTEMPTS_PER_CYCLE
+                }} reached retry limit")
+            }
             appendLine("Last fully successful check: ${timestamp(snapshot.lastSuccessfulCheck)}")
             appendLine("Next weekly check: ${timestamp(snapshot.lastAttemptFinished.takeIf { it > 0 }?.plus(WEEK_MS) ?: 0)}")
             appendLine()
@@ -487,12 +504,14 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 appendLine("${game.title} · $available/${entries.size} available · $played played")
             }
             appendLine()
-            for (station in master) {
-                val record = snapshot.records[station.id] ?: continue
-                if (record.status == SourceStatus.AVAILABLE && record.retryAfter == 0L) continue
-                appendLine("${station.game.title} / ${station.name} · ${record.reason}")
-            }
         }
+        val failures = master.mapNotNull { station ->
+            val record = snapshot.records[station.id] ?: return@mapNotNull null
+            if (record.status == SourceStatus.AVAILABLE && record.retryAfter == 0L) return@mapNotNull null
+            "${station.game.title} / ${station.name}" to record.reason
+        }
+        if (compact) return compactDiagnostics(header, failures)
+        return header + failures.joinToString("\n") { (name, reason) -> "$name · $reason" }
     }
 }
 

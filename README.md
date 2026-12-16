@@ -24,6 +24,14 @@ You'll need **Android 8.0 or newer** and an internet connection. No account is r
 
 The app finds station recordings on YouTube. The stations you can play depend on which recordings are available.
 
+## Diagnostics and updates in 0.9.7 beta
+
+If a scan pauses, open **Settings → Radio library → Discovery details → Copy diagnostics**. The summary groups repeated errors, lists one example for each group and is capped at 4,000 characters. It includes your phone model, Android build and language. Review it before sharing. The app does not send the report anywhere.
+
+When you open the phone app, it checks GitHub's latest published release at most once per day after a successful check. **Settings → Check for updates** checks immediately. Downloads require confirmation and open in your browser. Releases marked as pre-releases on GitHub are excluded.
+
+For testing, `./gradlew :app:assembleDiagnostic` builds **GTA Radio Diagnostics** with a separate application ID and local debug signing key. It starts with an empty catalogue and can coexist with the regular app. Its download prompt links to the regular app.
+
 ## Get the app
 
 Download the signed universal APK from [GTA Radio 0.9.6 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.6-beta).

@@ -27,5 +27,5 @@ public interface RadioDiscovery {
     String discoveryStatus();
     String discoveryProgress();
     Progress scanProgress();
-    String discoveryReport();
+    String discoveryReport(boolean compact);
 }

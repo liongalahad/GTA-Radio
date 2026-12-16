@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
     private Controls mini;
     private Controls expanded;
     private Dialog openDialog;
+    private final ReleaseCheck updates = new ReleaseCheck(this);
     private MediaController controller;
     private ListenableFuture<MediaController> controllerFuture;
 
@@ -239,6 +240,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        updates.checkNow(false);
         catalog.discovery.addDiscoveryListener(discoveryListener);
         catalog.discovery.updatePriority(game.id, favourites);
         catalog.discovery.setInUse(this, true);
@@ -292,6 +294,7 @@ public final class MainActivity extends Activity {
         if (controllerFuture != null) MediaController.releaseFuture(controllerFuture);
         controller = null;
         controllerFuture = null;
+        updates.stop();
         super.onStop();
     }
 
@@ -465,7 +468,7 @@ public final class MainActivity extends Activity {
         page.addView(details);
         clickable(details, "Discovery details", () -> {
             openDialog.dismiss();
-            showDiscoveryDetails();
+            showDiscoveryDetails(returnToRadio);
         }, SURFACE, 8, 0);
         TextView playback = text("Playback details", 16, ICE, true);
         playback.setPadding(0, dp(9), 0, dp(9));
@@ -475,6 +478,11 @@ public final class MainActivity extends Activity {
                 R.string.android_auto_setup);
         addSettingsInfoRow(page, R.string.credits_heading, returnToRadio,
                 R.string.credit_original_project, R.string.credit_fm_sweep);
+        TextView check = text("Check for updates", 16, ICE, true);
+        check.setPadding(0, dp(9), 0, dp(9));
+        page.addView(check);
+        clickable(check, "Check for updates", () -> updates.checkNow(true), SURFACE, 8, 0);
+        page.addView(text("GTA Radio " + BuildConfig.VERSION_NAME, 13, MUTED, false));
         ScrollView settings = new ScrollView(this);
         settings.addView(page);
         showSheet(settings, returnToRadio ? this::showNowPlaying : null);
@@ -508,13 +516,23 @@ public final class MainActivity extends Activity {
         showSheet(scroll, () -> showSettings(returnToRadio));
     }
 
-    private void showDiscoveryDetails() {
+    private void showDiscoveryDetails(boolean returnToRadio) {
         LinearLayout page = vertical();
         page.addView(text("Radio library", 24, TEXT, true));
         ScrollView details = new ScrollView(this);
-        details.addView(text(catalog.discovery.discoveryReport(), 14, TEXT, false));
-        page.addView(details, new LinearLayout.LayoutParams(MATCH, dp(370)));
-        showSheet(page);
+        details.addView(text(catalog.discovery.discoveryReport(false), 14, TEXT, false));
+        int height = Math.min(370, getResources().getConfiguration().screenHeightDp / 2);
+        page.addView(details, new LinearLayout.LayoutParams(MATCH, dp(height)));
+        TextView copy = text("Copy diagnostics", 15, ICE, true);
+        copy.setGravity(Gravity.CENTER);
+        page.addView(copy, new LinearLayout.LayoutParams(MATCH, dp(48)));
+        clickable(copy, "Copy diagnostics", () -> {
+            String report = catalog.discovery.discoveryReport(true);
+            getSystemService(ClipboardManager.class)
+                    .setPrimaryClip(ClipData.newPlainText("GTA Radio diagnostics", report));
+            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
+        }, SURFACE, 8, 0);
+        showSheet(page, () -> showSettings(returnToRadio));
     }
 
     private void showPlaybackDetails(boolean returnToRadio) {
