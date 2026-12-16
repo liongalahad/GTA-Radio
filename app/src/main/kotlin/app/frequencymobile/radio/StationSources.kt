@@ -1,0 +1,92 @@
+package app.frequencymobile.radio
+
+import android.content.Context
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+internal data class StationSources(val version: Int, val stations: Map<String, List<String>>) {
+    companion object {
+        fun parse(text: String, expected: Set<String>): StationSources {
+            val data = Json.decodeFromString<StationSources>(text)
+            require(data.version > 0 && data.stations.keys == expected)
+            val seen = mutableSetOf<String>()
+            for (ids in data.stations.values) {
+                require(ids.size in 1..3 && ids.all { VIDEO_ID.matches(it) && seen.add(it) })
+            }
+            return data
+        }
+    }
+}
+
+// Only IDs from the app's own catalogue are accepted. Never persist stream URLs.
+internal class SourceDirectory(app: Context, private val expected: Set<String>) {
+    private val prefs = app.getSharedPreferences("source_directory", Context.MODE_PRIVATE)
+    private val bundled = app.assets.open("station-sources.json").bufferedReader().use {
+        StationSources.parse(it.readText(), expected)
+    }
+    @Volatile var current = prefs.getString("data", null)?.let {
+        runCatching { StationSources.parse(it, expected) }.getOrNull()
+    }?.takeIf { it.version > bundled.version } ?: bundled
+        private set
+
+    fun refreshIfDue(now: Long) {
+        val next = prefs.getLong("next", 0)
+        if (next - now in 1..WEEK_MS) return
+        val branch = if (BuildConfig.BUILD_TYPE == "diagnostic") "diagnostics-and-updates-0.9.7" else "main"
+        val url = "https://raw.githubusercontent.com/liongalahad/GTA-Radio/$branch/app/src/main/assets/station-sources.json"
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            val text = try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 3000
+                connection.readTimeout = 4000
+                check(connection.responseCode == 200)
+                connection.inputStream.bufferedReader().use { reader ->
+                    val buffer = CharArray(4096)
+                    buildString {
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            require(length + count <= 65536)
+                            append(buffer, 0, count)
+                        }
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+            val fetched = StationSources.parse(text, expected)
+            val edit = prefs.edit().putLong("next", now + WEEK_MS)
+            if (fetched.version > current.version) {
+                current = fetched
+                edit.putString("data", text)
+            }
+            edit.apply()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Keep the last usable directory. Delay another GitHub attempt for an hour.
+            prefs.edit().putLong("next", now + 3_600_000L).apply()
+        }
+    }
+}
+
+internal suspend fun firstDirectoryMatch(
+    ids: List<String>, tried: MutableSet<String>,
+    validate: suspend (String) -> AudioCheck,
+    failed: (AudioCheck) -> Unit = {},
+    accept: suspend (RankedSource) -> Boolean = { true },
+): RankedSource? {
+    for (id in ids.take(3)) {
+        if (!tried.add(id)) continue
+        when (val check = validate(id)) {
+            is AudioCheck.Verified -> if (accept(check.match)) return check.match
+            else -> failed(check)
+        }
+    }
+    return null
+}

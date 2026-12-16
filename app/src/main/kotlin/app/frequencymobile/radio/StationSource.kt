@@ -54,6 +54,8 @@ internal suspend fun recheckStation(
     if (previous?.status != SourceStatus.AVAILABLE || source == null) return findReplacement(previous)
     return when (val result = validate(source)) {
         is AudioCheck.Verified -> previous.copy(reason = "Audio endpoint verified",
+            primary = if (result.match.video.id == source.video.id) source else result.match,
+            playedAt = if (result.match.video.id == source.video.id) previous.playedAt else 0,
             validatedAt = now(), retryAfter = 0, attempts = 0)
         is AudioCheck.Retry -> throw TemporaryStationCheck(result.reason)
         is AudioCheck.Ineligible -> {
@@ -68,6 +70,7 @@ internal suspend fun recheckStation(
 @Serializable
 internal data class SourceCatalogue(
     val version: Int = 1,
+    val directoryVersion: Int = 0,
     val records: Map<String, StationRecord> = emptyMap(),
     val initialComplete: Boolean = false,
     val cycle: Long = 0,

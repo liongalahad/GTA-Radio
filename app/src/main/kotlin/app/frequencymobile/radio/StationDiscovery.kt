@@ -40,6 +40,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     private val master by lazy {
         app.assets.open("catalog.json").bufferedReader().use { readMaster(JSONArray(it.readText())) }
     }
+    private val directory by lazy { SourceDirectory(app, master.map { it.id }.toSet()) }
+    @Volatile private var directoryVersion = 0
+    @Volatile private var directoryHits = 0
+    @Volatile private var searches = 0
     private val matcher by lazy { StationMatcher(master.map { it.game }.distinct(), master) }
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -165,6 +169,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             }
             if (previous.version != 1) throw IOException("Unsupported catalogue version.")
             saved = previous
+            // Retry missing stations once when upgrading from a search-only build.
+            if (previous.directoryVersion == 0 && previous.records.values.any { it.status == SourceStatus.UNAVAILABLE }) {
+                saved = previous.copy(cycle = 0, lastAttemptFinished = 0)
+            }
         }
         restored = true
         publish()
@@ -191,8 +199,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 return
             }
             forceRefresh = false
-            commit { it.copy(cycle = now) }
+            directory.refreshIfDue(now)
+            commit { it.copy(cycle = now, directoryVersion = directory.current.version) }
         }
+        directoryVersion = directory.current.version
         val cycle = saved.cycle
         var networkFailures = 0
         while (true) {
@@ -261,7 +271,14 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         val delayUntil = { System.currentTimeMillis() + 30_000 + Random.nextLong(4_000) }
         try {
             return recheckStation(previous, System::currentTimeMillis,
-                validate = { validate(station, it, refresh = true) },
+                validate = { primary ->
+                    val check = validate(station, primary, refresh = true)
+                    if (check is AudioCheck.Retry) {
+                        val tried = (previous?.rejectedIds.orEmpty() + primary.video.id).toMutableSet()
+                        val alternate = directoryMatch(station, tried)
+                        if (alternate != null) AudioCheck.Verified(alternate) else check
+                    } else check
+                },
                 invalidate = { invalidated ->
                     commit { it.copy(records = it.records + (station.id to invalidated)) }
                 },
@@ -290,12 +307,32 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         }
     }
 
+    private suspend fun directoryMatch(station: MasterStation, tried: MutableSet<String>,
+        failed: (AudioCheck) -> Unit = {}, accept: suspend (RankedSource) -> Boolean = { true }): RankedSource? {
+        val match = firstDirectoryMatch(directory.current.stations.getValue(station.id), tried,
+            validate = { id -> validate(station, null, videoId = id) }, failed = failed, accept = accept)
+        if (match != null) directoryHits++
+        return match
+    }
+
     private suspend fun findSource(station: MasterStation, previous: StationRecord?): StationRecord {
         val excluded = previous?.rejectedIds.orEmpty()
         val cached = previous?.alternatives.orEmpty().filterNot { it.video.id in excluded }
         val discovered = System.currentTimeMillis()
         var transient: String? = null
-        val tried = mutableSetOf<String>()
+        val tried = excluded.toMutableSet()
+        var directoryFailure: String? = null
+        directoryMatch(station, tried, failed = { check ->
+            when (check) {
+                is AudioCheck.Retry -> { transient = check.reason; directoryFailure = check.reason }
+                is AudioCheck.Ineligible -> if (directoryFailure == null) directoryFailure = check.reason
+                else -> Unit
+            }
+        })?.let { match ->
+            return StationRecord(SourceStatus.AVAILABLE, "Directory audio verified", match,
+                alternatives = cached.filterNot { it.video.id in tried }.take(3),
+                discoveredAt = discovered, validatedAt = System.currentTimeMillis())
+        }
         suspend fun tryCandidates(candidates: List<RankedSource>): StationRecord? {
             if (matcher.ambiguous(station, candidates)) return null
             for (candidate in candidates.take(3)) {
@@ -311,7 +348,13 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             return null
         }
         tryCandidates(matcher.rank(station, cached.map(RankedSource::video)))?.let { return it }
-        val candidates = findMatches(station, excluded).take(4)
+        searches++
+        val candidates = try {
+            findMatches(station, excluded).take(4)
+        } catch (error: TemporaryStationCheck) {
+            val reason = directoryFailure ?: throw error
+            throw TemporaryStationCheck("Directory: $reason · ${error.detail}")
+        }
         if (matcher.ambiguous(station, candidates)) {
             return StationRecord(SourceStatus.UNAVAILABLE, "Ambiguous matches", alternatives = candidates.take(3),
                 discoveredAt = discovered, rejectedIds = excluded)
@@ -349,10 +392,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         return matcher.rank(station, first + second).filterNot { it.video.id in rejected }
     }
 
-    private suspend fun validate(station: MasterStation, candidate: RankedSource,
-        refresh: Boolean = false): AudioCheck {
+    private suspend fun validate(station: MasterStation, candidate: RankedSource?,
+        refresh: Boolean = false, videoId: String = requireNotNull(candidate).video.id): AudioCheck {
         val stream = try {
-            youtube.directAudio(candidate.video.id, refresh)
+            youtube.directAudio(videoId, refresh)
         } catch (error: SourceUnavailable) {
             return if (error.permanent) AudioCheck.Ineligible(error.message ?: "Source unavailable")
                 else AudioCheck.Retry("Audio extraction · ${error.message}")
@@ -360,9 +403,12 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             return AudioCheck.Retry(failureDetail("Audio extraction", error))
         }
         val metadata = stream.mediaMetadata ?: return AudioCheck.Retry("Recording metadata unavailable")
-        val actual = candidate.video.copy(title = metadata.title ?: candidate.video.title,
-            channelId = metadata.channelId ?: candidate.video.channelId, channel = metadata.author ?: candidate.video.channel,
-            seconds = metadata.durationSeconds?.takeUnless { metadata.isLive } ?: return AudioCheck.Ineligible("No recording duration"))
+        val prior = candidate?.video
+        val actual = VideoCandidate(videoId,
+            metadata.title ?: prior?.title ?: return AudioCheck.Retry("Recording title unavailable"),
+            metadata.channelId ?: prior?.channelId, metadata.author ?: prior?.channel,
+            metadata.durationSeconds?.takeUnless { metadata.isLive } ?: return AudioCheck.Ineligible("No recording duration"),
+            prior?.description.orEmpty())
         val verified = matcher.score(station, actual) ?: return AudioCheck.Ineligible("Source identity or duration changed")
         return try {
             youtube.checkTransfer(stream)
@@ -426,7 +472,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             }
         }
         val savedMatches = matcher.rank(station, original.alternatives.map(RankedSource::video))
-        val replacement = tryMatches(savedMatches) ?: tryMatches(findMatches(station, tried, searchBoth = true)) ?: return
+        val replacement = directoryMatch(station, tried) { match ->
+            val source = RadioDiscovery.Source(match.video.id, match.video.seconds * 1_000L)
+            withTimeoutOrNull(30_000) { buffer.apply(source).awaitBuffer() } == true
+        } ?: tryMatches(savedMatches) ?: tryMatches(findMatches(station, tried, searchBoth = true)) ?: return
         commit { db ->
             val current = db.records[id] ?: return@commit db
             val currentSource = current.primary ?: return@commit db
@@ -485,6 +534,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         val header = buildString {
             appendLine(device)
             appendLine(status())
+            appendLine("Directory v$directoryVersion · $directoryHits matches · $searches search fallbacks this session")
             snapshot.scanProgress(requested)?.let {
                 appendLine("${it.checked}/${master.size} checked · ${it.available} playable")
                 val failed = snapshot.records.values.filter { record ->
