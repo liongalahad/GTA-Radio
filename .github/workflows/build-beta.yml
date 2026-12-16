@@ -1,0 +1,102 @@
+name: Build GTA Radio 0.9.4 beta
+on:
+  push:
+    branches: [build/v0.9.4-beta.1]
+    paths: [.github/workflows/build-beta.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_SHA: 0fe18a7fd6a4429d327536d97b0baa16b852aab0
+      TAG: v0.9.4-beta.1
+      APK: GTA-Radio-0.9.4-beta.1-universal.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Test and assemble the universal APK
+        run: sh gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify the APK
+        shell: bash
+        run: |
+          umask 077
+          SIGNING_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SIGNING_DIR"' EXIT
+          export GTA_BETA_STORE_PASS="$(openssl rand -hex 32)"
+          printf '%s\n' "$GTA_BETA_STORE_PASS" > "$SIGNING_DIR/password.txt"
+          keytool -genkeypair -keystore "$SIGNING_DIR/gta-radio-beta.p12" -storetype PKCS12 \
+            -storepass:env GTA_BETA_STORE_PASS -alias gta-radio-beta -keyalg RSA -keysize 3072 \
+            -validity 10000 -dname 'CN=GTA Radio Beta'
+          cat > "$SIGNING_DIR/transfer.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEQzCCAqugAwIBAgIUNJZBWPL2gp+Xh1iLmz7IDkspUwwwDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmR1RBIFJhZGlvIGJldGEgc2lnbmluZyBiYWNrdXAgdHJh
+          bnNmZXIwHhcNMjYxMjE2MDcxMDEyWhcNMjYxMjIzMDcxMDEyWjAxMS8wLQYDVQQD
+          DCZHVEEgUmFkaW8gYmV0YSBzaWduaW5nIGJhY2t1cCB0cmFuc2ZlcjCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBAJS8QFQ6zAzI9NsCGmvP+TeUpS0oZqcd
+          nZKAyjKyrjeFn8AOHL9Kzgb+xFmdV5VJrHUy/TiTw07qvr6F4exgCUeu0T2u6mcU
+          hibSDypd0FX3bPgiLKVARgshKbW18kWXLyGmj6q0kOPF10GvsrSwVdQXV4GDNIra
+          qKpnX8lISLgs0NIoEP8jTTo7dx9DmYZw3RYZZ0/5Zbl2vAIzMzC22MtHv7TJxQ88
+          1lwdK0IJqoCzVpDuVVoY3f7LZgWBIP1vnVNoNK7rRlmr07zpAtxYBhtCYVhZhx43
+          YYjxydU76DGmWiVw7Z5s4WV8K3wlGOJNwbeNHLo7vBLPGSfM39SHbXaquU1HaYrV
+          Z8hjG6x5mVT9vu2kkxR/dV6iuwAEJAK61KvPYJDFPWA6nWIK0gUpVXneaKxOyn4V
+          GphwCMmqCX9cqpY9tYQb7HV92dERbdq69y7Oy86SND7dw0ycML4jJzI6IN1+dU2j
+          aTI8BIGkKPs4lYql8Sk+ajC9Ii6/3n2EWwIDAQABo1MwUTAdBgNVHQ4EFgQUYKuX
+          Hn4ycL3j49C/SKBF+FzRooIwHwYDVR0jBBgwFoAUYKuXHn4ycL3j49C/SKBF+FzR
+          ooIwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAIXJs9vJPz9Ue
+          i2mbjfH+FVcu6RDibYCexw3iVcYDk8RaOW81+F8AQ+1IcZB37VKUfua8+Oifiuvl
+          mJM1Zi/n2FKrFVAKwbjX94OwjbLOrmpuUyGsO+2JTCK4sUKrGQ+C42UGMiOZNawr
+          1PaOCgzMCmwcfICEvH4tWucPkO95yYKabdDoIzYaeJge+fr1QpSaVZteoxf2cAYx
+          Erw06z4BKADXPmukrxArqkYJSx57c4EDRSU1KVYHKCIA/IDTLj5eL3Qw1rvOLGTp
+          yUzDlZgIde6vYLSojvTyi4OCNn2RIPhJcDJoK9DzLMYsqSnyAw4o/pWWOc7rwSZr
+          r/EObT7HW1IhqJ1BLPTV9ewMyqkqx6JuNVz/l1sEq2ez8Pdqi3jg1J4BKMjJdO1W
+          WhphK7oN3SK9G/Y0AT0hWOpKq7lYDY7eri1dMNm7V0oGxBsPSSTMAW0fskA6BaXm
+          QU7bTfYg+bMvS6eze+q3+Km5wnJ2Y/tqdpTh1Dj3wcCl3Ls6d4xx
+          -----END CERTIFICATE-----
+          PEM
+          tar -C "$SIGNING_DIR" -czf - gta-radio-beta.p12 password.txt | \
+            openssl cms -encrypt -binary -aes-256-cbc -outform DER \
+              -out gta-beta-signing-backup.cms "$SIGNING_DIR/transfer.pem"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -P 16 -f 4 \
+            app/build/outputs/apk/release/app-release-unsigned.apk "$SIGNING_DIR/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks "$SIGNING_DIR/gta-radio-beta.p12" --ks-key-alias gta-radio-beta \
+            --ks-pass env:GTA_BETA_STORE_PASS --out "$APK" "$SIGNING_DIR/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > "$SIGNING_DIR/badging.txt"
+          sed -n -e '/^package:/p' -e '/^sdkVersion:/p' -e '/^native-code:/p' "$SIGNING_DIR/badging.txt"
+          grep -F "name='app.frequencymobile.radio.youtubelivescan' versionCode='30' versionName='0.9.4'" "$SIGNING_DIR/badging.txt"
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-beta-signing-backup
+          path: gta-beta-signing-backup.cms
+          if-no-files-found: error
+          retention-days: 7
+      - name: Create the draft beta prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/gta-beta-notes.md" <<'NOTES'
+          First GitHub beta for GTA Radio on Android. The universal APK supports Android 8.0 and newer.
+
+          - Stream discovered GTA radio stations on Android and Android Auto.
+          - Find the original project and FM sweep attribution under **Settings → Credits**.
+
+          This beta has its own signing certificate. Android requires matching signatures for an in-place update from an earlier APK.
+
+          [Source and credits](https://github.com/liongalahad/GTA-Radio/blob/0fe18a7fd6a4429d327536d97b0baa16b852aab0/README.md)
+          NOTES
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --title 'GTA Radio 0.9.4 Beta 1' --draft --prerelease --notes-file "$RUNNER_TEMP/gta-beta-notes.md"
