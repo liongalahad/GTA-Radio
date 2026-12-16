@@ -26,7 +26,9 @@ The app finds station recordings on YouTube. The stations you can play depend on
 
 ## Get the app
 
-An APK hasn’t been published on GitHub yet. To try the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
+Download the signed universal APK from [GTA Radio 0.9.5 beta 1](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.5-beta.1).
+
+To build the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
 
 ## Credits
 
