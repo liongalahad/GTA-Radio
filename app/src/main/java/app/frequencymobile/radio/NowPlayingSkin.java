@@ -3,9 +3,9 @@ package app.frequencymobile.radio;
 import android.content.SharedPreferences;
 
 enum NowPlayingSkin {
+    SYNTHPOP("synthpop", R.string.skin_synthpop),
     MODERN("modern", R.string.skin_modern),
-    RETRO("retro", R.string.skin_retro),
-    SYNTHPOP("synthpop", R.string.skin_synthpop);
+    RETRO("retro", R.string.skin_retro);
 
     private static final String KEY = "now_playing_skin";
     private static final String LEGACY_RETRO_KEY = "retro_radio_skin";
@@ -23,7 +23,7 @@ enum NowPlayingSkin {
         for (NowPlayingSkin skin : values()) {
             if (skin.value.equals(saved)) return skin;
         }
-        return prefs.getBoolean(LEGACY_RETRO_KEY, true) ? RETRO : MODERN;
+        return prefs.contains(LEGACY_RETRO_KEY) ? (prefs.getBoolean(LEGACY_RETRO_KEY, true) ? RETRO : MODERN) : SYNTHPOP;
     }
 
     void save(SharedPreferences prefs) {

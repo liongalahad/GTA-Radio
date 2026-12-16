@@ -3,6 +3,7 @@ package app.frequencymobile.radio;
 import android.content.SharedPreferences;
 
 enum TuningEffect {
+    RANDOM("random", R.string.tuning_random),
     STATIC("static", R.string.tuning_static),
     DIAL("dial", R.string.tuning_dial),
     FM("fm", R.string.tuning_fm),
@@ -22,7 +23,7 @@ enum TuningEffect {
         for (TuningEffect effect : values()) {
             if (effect.value.equals(saved)) return effect;
         }
-        return STATIC;
+        return RANDOM;
     }
 
     void save(SharedPreferences preferences) {

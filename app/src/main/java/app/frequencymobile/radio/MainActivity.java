@@ -122,7 +122,7 @@ public final class MainActivity extends Activity {
         preferences = getSharedPreferences(RadioService.PREFS, MODE_PRIVATE);
         favourites = new HashSet<>(preferences.getStringSet(RadioService.FAVOURITES_KEY, java.util.Collections.emptySet()));
         game = findGame(preferences.getString("game", Catalog.DEFAULT_GAME));
-        browseLayout = BrowseLayout.selected(preferences);
+        browseLayout = BrowseLayout.GALLERY;
         browsingGames = usesGallery() && !preferences.contains("game")
                 && !catalog.discovery.scanRequested();
         if (state != null) {
@@ -414,21 +414,6 @@ public final class MainActivity extends Activity {
         if (openDialog != null) return;
         LinearLayout page = vertical();
         page.addView(text("Settings", 24, TEXT, true));
-        TextView browseHeading = text(getString(R.string.browse_layout_heading), 14, MUTED, true);
-        browseHeading.setPadding(0, dp(16), 0, dp(6));
-        page.addView(browseHeading);
-        RadioGroup layouts = new RadioGroup(this);
-        for (BrowseLayout layout : BrowseLayout.values()) {
-            RadioButton button = settingsChoice(getString(layout.label), View.generateViewId());
-            button.setTag(layout);
-            layouts.addView(button, new RadioGroup.LayoutParams(MATCH, WRAP));
-            if (layout == browseLayout) layouts.check(button.getId());
-        }
-        layouts.setOnCheckedChangeListener((group, id) -> {
-            View button = group.findViewById(id);
-            if (button != null) changeBrowseLayout((BrowseLayout) button.getTag());
-        });
-        page.addView(layouts);
         TextView heading = text("Now Playing skin", 14, MUTED, true);
         heading.setPadding(0, dp(16), 0, dp(6));
         page.addView(heading);
@@ -690,8 +675,6 @@ public final class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
             actions.addView(heading, space);
         }
-        actions.addView(iconButton(SHUFFLE, WARM_MUTED, "Tune to a random station", this::shuffleStation, 0, 12),
-                new LinearLayout.LayoutParams(dp(48), dp(48)));
         actions.addView(iconButton(SETTINGS, WARM_TEXT, "Settings", this::showSettings, 0, 12),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(actions, new LinearLayout.LayoutParams(MATCH, dp(stationsPage ? 50 : 62)));
@@ -1147,6 +1130,8 @@ public final class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(dp(28), dp(32)));
             clickable(open, "Open now playing", MainActivity.this::showNowPlaying, 0, 12, 0);
             row.addView(open, new LinearLayout.LayoutParams(0, dp(56), 1));
+            row.addView(iconButton(SHUFFLE, galleryMini ? WARM_TEXT : ICE, "Tune to a random station", MainActivity.this::shuffleStation, 0, 18),
+                    new LinearLayout.LayoutParams(dp(44), dp(52)));
             row.addView(play, new LinearLayout.LayoutParams(dp(49), dp(52)));
             row.addView(iconButton(NEXT, galleryMini ? WARM_TEXT : ICE, "Next station", () -> step(true), 0, 22),
                     new LinearLayout.LayoutParams(dp(48), dp(52)));

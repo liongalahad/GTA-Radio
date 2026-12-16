@@ -68,6 +68,10 @@ final class TuningSound {
     }
 
     void play(TuningEffect effect, boolean scanning) {
+        if (effect == TuningEffect.RANDOM) {
+            TuningEffect[] effects = {TuningEffect.STATIC, TuningEffect.DIAL, TuningEffect.FM};
+            effect = effects[ThreadLocalRandom.current().nextInt(effects.length)];
+        }
         if (effect == TuningEffect.DIAL) {
             stop();
             mix = 1f;
@@ -80,7 +84,7 @@ final class TuningSound {
         int bed = switch (effect) {
             case STATIC -> variedSample(staticBeds, lastBedSample);
             case FM -> variedSample(fmBeds, lastBedSample);
-            case DIAL, OFF -> 0;
+            case DIAL, OFF, RANDOM -> 0;
         };
         lastBedSample = bed;
         if (playingBed != bed) {
@@ -95,7 +99,7 @@ final class TuningSound {
         int sample = switch (effect) {
             case STATIC -> scanning ? shuffle : step;
             case FM -> variedSample(scanning ? fmShuffles : fmSteps, lastSweepSample);
-            case DIAL, OFF -> 0;
+            case DIAL, OFF, RANDOM -> 0;
         };
         float rate = effect == TuningEffect.STATIC
                 ? 1f + (ThreadLocalRandom.current().nextFloat() - .5f) * .08f : 1f;
