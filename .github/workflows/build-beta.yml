@@ -1,4 +1,4 @@
-name: Build GTA Radio 0.9.4 beta
+name: Build GTA Radio 0.9.5 beta
 on:
   push:
     branches: [build/v0.9.4-beta.1]
@@ -11,9 +11,9 @@ jobs:
   beta:
     runs-on: ubuntu-latest
     env:
-      SOURCE_SHA: 0fe18a7fd6a4429d327536d97b0baa16b852aab0
-      TAG: v0.9.4-beta.1
-      APK: GTA-Radio-0.9.4-beta.1-universal.apk
+      SOURCE_SHA: 87b1adc1b1e669459c55f9b751d765f37625f94a
+      TAG: v0.9.5-beta.1
+      APK: GTA-Radio-0.9.5-beta.1-universal.apk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +91,7 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > "$SIGNING_DIR/badging.txt"
           sed -n -e '/^package:/p' -e '/^sdkVersion:/p' -e '/^native-code:/p' "$SIGNING_DIR/badging.txt"
-          grep -F "name='app.frequencymobile.radio.youtubelivescan' versionCode='30' versionName='0.9.4'" "$SIGNING_DIR/badging.txt"
+          grep -F "name='app.frequencymobile.radio.youtubelivescan' versionCode='31' versionName='0.9.5-beta.1'" "$SIGNING_DIR/badging.txt"
           sha256sum "$APK"
       - uses: actions/upload-artifact@v4
         with:
@@ -99,19 +99,18 @@ jobs:
           path: gta-beta-signing-backup.cms
           if-no-files-found: error
           retention-days: 7
-      - name: Create the draft beta prerelease
+      - name: Upload the universal APK to the existing draft
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          cat > "$RUNNER_TEMP/gta-beta-notes.md" <<'NOTES'
-          First GitHub beta for GTA Radio on Android. The universal APK supports Android 8.0 and newer.
-
-          - Stream discovered GTA radio stations on Android and Android Auto.
-          - Find the original project and FM sweep attribution under **Settings → Credits**.
-
-          This beta has its own signing certificate. Android requires matching signatures for an in-place update from an earlier APK.
-
-          [Source and credits](https://github.com/liongalahad/GTA-Radio/blob/0fe18a7fd6a4429d327536d97b0baa16b852aab0/README.md)
-          NOTES
-          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
-            --title 'GTA Radio 0.9.4 Beta 1' --draft --prerelease --notes-file "$RUNNER_TEMP/gta-beta-notes.md"
+          DRAFT_ID="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.draft and .prerelease and .tag_name == \"$TAG\") | .id")"
+          if [[ ! "$DRAFT_ID" =~ ^[0-9]+$ ]]; then
+            echo 'Expected one existing beta draft.'
+            exit 1
+          fi
+          gh api --method POST \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets?name=$APK" \
+            --header 'Content-Type: application/vnd.android.package-archive' --input "$APK" \
+            --jq '{name, state, size, digest}'
