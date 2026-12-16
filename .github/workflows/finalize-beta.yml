@@ -1,0 +1,68 @@
+name: Finalize GTA Radio 0.9.5 beta
+on:
+  push:
+    branches: [build/v0.9.4-beta.1]
+    paths: [.github/workflows/finalize-beta.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.9.5-beta.1
+      SOURCE_SHA: 87b1adc1b1e669459c55f9b751d765f37625f94a
+      APK: GTA-Radio-0.9.5-beta.1-universal.apk
+    steps:
+      - name: Check the draft and back up its superseded attachments
+        shell: bash
+        run: |
+          DRAFT="$RUNNER_TEMP/gta-draft.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.draft and .prerelease and .tag_name == \"$TAG\")" > "$DRAFT"
+          jq -e --arg apk "$APK" '
+            [.assets[] | select(.name == $apk and .state == "uploaded" and .size > 0)] | length == 1
+          ' "$DRAFT"
+          mkdir -p "$RUNNER_TEMP/superseded-attachments"
+          jq -r '
+            .assets[] | select(.name == "GTA-Radio-0.9.5-beta.1.apk" or .name == "GTA-Radio-0.9.5-beta.1-source.zip")
+            | [.id, .name, .size] | @tsv
+          ' "$DRAFT" > "$RUNNER_TEMP/superseded-assets.tsv"
+          while IFS=$'\t' read -r asset_id asset_name asset_size; do
+            backup="$RUNNER_TEMP/superseded-attachments/$asset_name"
+            gh api --method GET "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+              --header 'Accept: application/octet-stream' > "$backup"
+            test "$(wc -c < "$backup")" -eq "$asset_size"
+            unzip -tqq "$backup"
+          done < "$RUNNER_TEMP/superseded-assets.tsv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superseded-draft-attachments
+          path: ${{ runner.temp }}/superseded-attachments/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Publish the verified universal APK as a prerelease
+        shell: bash
+        run: |
+          DRAFT="$RUNNER_TEMP/gta-draft.json"
+          RELEASE_ID="$(jq -er '.id' "$DRAFT")"
+          while IFS=$'\t' read -r asset_id _; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+          done < "$RUNNER_TEMP/superseded-assets.tsv"
+          jq --arg target "$SOURCE_SHA" '{
+            draft: false, prerelease: true, make_latest: "false", target_commitish: $target,
+            body: (.body
+              | sub("## Installation"; "- See Settings → Credits for the original GTA Radio Player and FM sweep audio.\n\n## Installation")
+              | sub("Download the beta APK"; "Download the universal beta APK")
+              | sub("earlier debug builds"; "earlier test and draft builds")
+              | sub("update the debug build in place"; "update those builds in place"))
+          }' "$DRAFT" > "$RUNNER_TEMP/gta-publish.json"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            --input "$RUNNER_TEMP/gta-publish.json" > "$RUNNER_TEMP/gta-published.json"
+          jq -e --arg tag "$TAG" --arg apk "$APK" '
+            select(.tag_name == $tag and .draft == false and .prerelease == true)
+            | select([.assets[] | select(.name == $apk and .state == "uploaded")] | length == 1)
+            | {html_url, tag_name, draft, prerelease, assets: [.assets[] | {name, size, digest, browser_download_url}]}
+          ' "$RUNNER_TEMP/gta-published.json"
