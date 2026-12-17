@@ -24,6 +24,16 @@ You'll need **Android 8.0 or newer** and an internet connection. No account is r
 
 The app checks saved recordings, then tries up to three YouTube IDs per station in order. It stops at the first recording that passes the title, duration and audio checks. If none works, it can still search YouTube. The stations you can play depend on which recordings are available.
 
+## Set up Android Auto
+
+1. Install GTA Radio from the [GitHub release](https://github.com/liongalahad/GTA-Radio/releases/latest).
+2. On your phone, open **Settings** and search for **Android Auto**.
+3. Scroll to **About** and tap **Version** to expand it. Tap **Version and permission info** 10 times, then tap **OK** to enable developer settings.
+4. In Android Auto settings, open **⋮ → Developer settings** and turn on **Unknown sources**. This allows Android Auto to show the GitHub build.
+5. Open **GTA Radio** on your phone and tap **Scan for radios**. Reconnect to Android Auto and select **GTA Radio** from the car’s app launcher.
+
+If the icon is missing, open **Android Auto → Customize launcher** on your phone. If **GTA Radio** is listed, tick it and reconnect.
+
 ## Discovery reports and updates in 0.9.7 beta
 
 If a scan pauses, open **Settings → Radio library → Discovery details → Copy report**. The summary groups repeated errors, lists one example for each group and is capped at 4,000 characters. It includes your phone model, Android build and language. Review it before sharing. The app does not send the report anywhere.
