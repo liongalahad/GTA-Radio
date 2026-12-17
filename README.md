@@ -29,7 +29,7 @@ The app checks saved recordings, then tries up to three YouTube IDs per station 
 1. Install GTA Radio from the [GitHub release](https://github.com/liongalahad/GTA-Radio/releases/latest).
 2. On your phone, open **Settings** and search for **Android Auto**.
 3. Scroll to **About** and tap **Version** to expand it. Tap **Version and permission info** 10 times, then tap **OK** to enable developer settings.
-4. In Android Auto settings, open **⋮ → Developer settings** and turn on **Unknown sources**. This allows Android Auto to show the GitHub build.
+4. In Android Auto settings, on the top-right corner, open **⋮ → Developer settings** and turn on **Unknown sources**. This allows Android Auto to show the GitHub build.
 5. Open **GTA Radio** on your phone and tap **Scan for radios**. Reconnect to Android Auto and select **GTA Radio** from the car’s app launcher.
 
 If the icon is missing, open **Android Auto → Customize launcher** on your phone. If **GTA Radio** is listed, tick it and reconnect.
