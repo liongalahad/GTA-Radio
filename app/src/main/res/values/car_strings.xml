@@ -1,7 +1,9 @@
 <resources>
     <string name="car_games">Games</string>
     <string name="car_favourites">Favourites</string>
-    <string name="car_shuffle">Shuffle station</string>
+    <string name="car_shuffle">Shuffle all games</string>
+    <string name="car_shuffle_game">Shuffle current game</string>
+    <string name="car_shuffle_favourites">Shuffle favourites</string>
     <string name="car_add_favourite">Add to favourites</string>
     <string name="car_remove_favourite">Remove from favourites</string>
     <string name="no_matching_station">No matching station</string>

@@ -23,6 +23,8 @@ final class ShuffleQueue<T> {
         }
     }
 
+    void clear() { stations.clear(); }
+
     T poll() {
         return stations.isEmpty() ? null : stations.remove(0);
     }

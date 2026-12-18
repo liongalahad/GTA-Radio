@@ -44,6 +44,30 @@ public final class StationSearchTest {
         assertNull(search.nextAvailable(id -> true));
     }
 
+    @Test public void favouritesFollowListOrderAndWrapPastAnUnsavedCurrentStation() {
+        Set<String> saved = Set.of("A", "C", "E");
+        assertEquals("C", StationSearch.adjacent(stations, "A", 1, saved::contains));
+        assertEquals("A", StationSearch.adjacent(stations, "E", 1, saved::contains));
+        assertEquals("E", StationSearch.adjacent(stations, "A", -1, saved::contains));
+        assertEquals("C", StationSearch.adjacent(stations, "B", 1, saved::contains));
+        assertNull(StationSearch.adjacent(stations, "A", 1, id -> false));
+    }
+
+    @Test public void scopedShuffleCannotRetryAnOutsidePreload() {
+        var search = new StationSearch<>(List.of("A", "C", "E"), "C", "A", 0,
+                new Random(0), List.of("B", "E", "D"));
+        assertEquals("E", search.nextAvailable(id -> true));
+        assertNull(search.nextAvailable(id -> true));
+    }
+
+    @Test public void shufflePreferenceUsesAllGamesByDefault() {
+        assertEquals(ShuffleScope.ALL, ShuffleScope.from(null));
+        assertEquals(ShuffleScope.ALL, ShuffleScope.from("unknown"));
+        for (ShuffleScope scope : ShuffleScope.values()) {
+            assertEquals(scope, ShuffleScope.from(scope.name()));
+        }
+    }
+
     @Test public void bothSearchDirectionsBypassStationsWithRepeatedPreloadFailures() {
         var failures = new PreloadFailures();
         failures.recordFailure("E", "video", 0);

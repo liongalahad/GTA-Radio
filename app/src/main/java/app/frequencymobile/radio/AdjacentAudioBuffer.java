@@ -168,14 +168,15 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
         });
     }
 
-    String setStation(MediaItem item, long positionMs) {
+    String setStation(MediaItem item, long positionMs, boolean exactPosition) {
         Buffer buffer = buffers.remove(item.mediaId);
         PreloadMediaSource previous = playing;
         playing = null;
         String state = "cold";
         if (buffer != null && !buffer.failed && matches(buffer, item)
                 && SystemClock.elapsedRealtime() - buffer.startedAtMs < MAX_AGE_MS
-                && positionMs >= buffer.positionMs && positionMs - buffer.positionMs < MAX_AGE_MS) {
+                && (exactPosition ? positionMs == buffer.positionMs
+                    : positionMs >= buffer.positionMs && positionMs - buffer.positionMs < MAX_AGE_MS)) {
             // Media3 reuses the prepared period when playback starts at its buffered position.
             playing = buffer.source;
             player.setMediaSource(playing, buffer.positionMs);

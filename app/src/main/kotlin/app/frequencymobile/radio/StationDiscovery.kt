@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
@@ -22,6 +23,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,6 +57,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     private val reassessments = mutableSetOf<Pair<String, String>>()
     private val reassessmentLock = Mutex()
     private val stationChecks = ConcurrentHashMap<String, Mutex>()
+    private val checkedRecordings = ConcurrentHashMap<String, Map<String, RankedSource>>()
     private val json = Json { ignoreUnknownKeys = true }
     private var worker: Job? = null
     @Volatile private var restored = false
@@ -70,6 +75,69 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     fun initialScanComplete() = saved.initialComplete
     fun availableSource(id: String): RankedSource? = saved.visibleSource(id)
     fun availableStationIds(): Set<String> = saved.visibleStationIds()
+
+    fun checkedSource(id: String, videoId: String): RadioDiscovery.Source? {
+        val match = availableSource(id)?.takeIf { it.video.id == videoId }
+            ?: checkedRecordings[id]?.get(videoId) ?: return null
+        return RadioDiscovery.Source(match.video.id, match.video.seconds * 1_000L)
+    }
+
+    fun recordings(id: String, excluded: Set<String>, includePreferred: Boolean):
+        ListenableFuture<List<RadioDiscovery.Recording>> {
+        val result = SettableFuture.create<List<RadioDiscovery.Recording>>()
+        val job = scope.launch {
+            try {
+                val station = master.firstOrNull { it.id == id }
+                val record = saved.records[id]
+                if (station == null || record == null || !connected()) {
+                    result.set(emptyList())
+                    return@launch
+                }
+                val primary = record.primary
+                val known = (listOfNotNull(primary) + record.alternatives).associateBy { it.video.id }
+                val selected = listOfNotNull(primary?.takeIf { includePreferred && it.video.id !in excluded })
+                val blocked = excluded + record.rejectedIds + selected.map { it.video.id }
+                val candidates = (known.keys + directory.current.stations.getValue(id))
+                    .distinct().filterNot { it in blocked }.take(3)
+                suspend fun check(ids: List<String>, metadata: Map<String, RankedSource>) = coroutineScope {
+                    ids.map { candidate ->
+                        async {
+                            val checked = withTimeoutOrNull(10_000L) {
+                                validate(station, metadata[candidate], videoId = candidate)
+                            }
+                            (checked as? AudioCheck.Verified)?.match
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                val alternatives = check(candidates, known).ifEmpty {
+                    withTimeoutOrNull(10_000L) {
+                        val found = try {
+                            findMatches(station, blocked + candidates).take(2)
+                        } catch (_: IOException) {
+                            emptyList()
+                        }
+                        check(found.map { it.video.id }, found.associateBy { it.video.id })
+                    }.orEmpty()
+                }
+                val recordings = selected + alternatives
+                // Keep results by station so a played source can be saved even after the picker closes.
+                checkedRecordings.compute(id) { _, previous ->
+                    (recordings + previous.orEmpty().values)
+                        .distinctBy { it.video.id }.take(12).associateBy { it.video.id }
+                }
+                result.set(recordings.map {
+                    RadioDiscovery.Recording(it.video.id, it.video.seconds * 1_000L, it.video.title)
+                })
+            } catch (error: CancellationException) {
+                result.cancel(false)
+                throw error
+            } catch (_: Exception) {
+                result.set(emptyList())
+            }
+        }
+        result.addListener({ if (result.isCancelled) job.cancel() }, MoreExecutors.directExecutor())
+        return result
+    }
 
     private fun checkLock(stationId: String) = stationChecks.computeIfAbsent(stationId) { Mutex() }
 
@@ -421,13 +489,18 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     fun recordPlayback(id: String, videoId: String) {
         val now = System.currentTimeMillis()
         val record = saved.records[id] ?: return
-        if (record.primary?.video?.id != videoId || now - record.playedAt < 60_000) return
+        val candidate = record.primary?.takeIf { it.video.id == videoId }
+            ?: checkedRecordings[id]?.get(videoId) ?: return
+        if (record.primary?.video?.id == videoId && now - record.playedAt < 60_000) return
         scope.launch {
             try {
-                commit(refresh = false) { db ->
-                    val current = db.records[id]
-                    if (current?.primary?.video?.id != videoId) db else
-                        db.copy(records = db.records + (id to current.copy(playedAt = now)))
+                checkLock(id).withLock {
+                    commit(refresh = record.primary?.video?.id != videoId) { db ->
+                        val current = db.records[id] ?: return@commit db
+                        if (now < current.playedAt) return@commit db
+                        db.copy(records = db.records + (id to current.recordPlayed(candidate, now)),
+                            pendingRepairs = db.pendingRepairs - id)
+                    }
                 }
             } catch (_: IOException) {
                 // Playback is independent of report persistence.

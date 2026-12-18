@@ -9,8 +9,11 @@ import java.util.function.Function;
 public interface RadioDiscovery {
     MediaSource.Factory mediaSourceFactory();
     record Source(String videoId, long durationMs) {}
+    record Recording(String videoId, long durationMs, String title) {}
     record Progress(int checked, int total, boolean paused) {}
     Source source(String stationId);
+    Source checkedSource(String stationId, String videoId);
+    ListenableFuture<List<Recording>> recordings(String stationId, Set<String> excluded, boolean includePreferred);
     Set<String> availableStationIds();
     void requestScan(String preferredGame, Set<String> favourites);
     void updatePriority(String preferredGame, Set<String> favourites);

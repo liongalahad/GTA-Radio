@@ -34,11 +34,11 @@ The app checks saved recordings, then tries up to three YouTube IDs per station 
 
 If the icon is missing, open **Android Auto → Customize launcher** on your phone. If **GTA Radio** is listed, tick it and reconnect.
 
-## Discovery reports and updates in 0.9.7 beta
+## Discovery reports and updates
 
 If a scan pauses, open **Settings → Radio library → Discovery details → Copy report**. The summary groups repeated errors, lists one example for each group and is capped at 4,000 characters. It includes your phone model, Android build and language. Review it before sharing. The app does not send the report anywhere.
 
-When you open the phone app, it checks GitHub's latest published release at most once per day after a successful check. **Settings → Check for updates** checks immediately. Downloads require confirmation and open in your browser. Releases marked as pre-releases on GitHub are excluded.
+When you open the phone app, it checks GitHub's latest published release if at least 24 hours have passed since the last attempt. **Settings → Check for updates** checks immediately. When an update is available, **View release** opens its GitHub page and **Download APK** opens the direct download when there is a single universal APK. Releases marked as pre-releases on GitHub are excluded.
 
 
 ### Maintaining the station list
@@ -49,7 +49,7 @@ At the start of a scan, the app checks for a newer list if the last successful c
 
 ## Get the app
 
-Download the signed universal APK from [GTA Radio 0.9.7 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.7-beta).
+Download the signed universal APK from [GTA Radio 0.9.8 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.8-beta).
 
 To build the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
 

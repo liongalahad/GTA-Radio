@@ -21,6 +21,22 @@ internal data class StationRecord(
     val rejectedIds: Set<String> = emptySet(),
 )
 
+internal fun StationRecord.recordPlayed(source: RankedSource, now: Long): StationRecord {
+    if (primary?.video?.id == source.video.id) return copy(playedAt = now)
+    return copy(
+        status = SourceStatus.AVAILABLE,
+        reason = "Last played source",
+        primary = source,
+        alternatives = (listOfNotNull(primary) + alternatives)
+            .filterNot { it.video.id == source.video.id }.distinctBy { it.video.id }.take(6),
+        rejectedIds = rejectedIds - source.video.id,
+        playedAt = now,
+        validatedAt = now,
+        retryAfter = 0,
+        attempts = 0,
+    )
+}
+
 internal sealed interface AudioCheck {
     data class Verified(val match: RankedSource) : AudioCheck
     data class Ineligible(val reason: String) : AudioCheck

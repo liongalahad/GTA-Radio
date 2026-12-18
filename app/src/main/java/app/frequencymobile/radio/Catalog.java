@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Predicate;
 
 final class Catalog {
@@ -115,6 +116,11 @@ final class Catalog {
                 .collect(java.util.stream.Collectors.toList());
     }
 
+    List<Station> favouriteStations(Set<String> favourites) {
+        return stations.stream().filter(station -> favourites.contains(station.id))
+                .collect(java.util.stream.Collectors.toList());
+    }
+
     List<Game> availableGames() {
         var available = discovery.availableStationIds();
         return games.stream().filter(game -> game.stations.stream()
@@ -127,13 +133,8 @@ final class Catalog {
 
     Station adjacent(Station current, int direction, Predicate<Station> eligible) {
         if (current == null) return preferredStation(DEFAULT_STATION, eligible);
-        List<Station> group = current.game.stations;
-        int index = group.indexOf(current);
-        for (int n = 1; n <= group.size(); n++) {
-            Station next = group.get(Math.floorMod(index + direction * n, group.size()));
-            if (eligible.test(next)) return next;
-        }
-        return preferredStation(DEFAULT_STATION, eligible);
+        Station next = StationSearch.adjacent(current.game.stations, current, direction, eligible);
+        return next != null ? next : preferredStation(DEFAULT_STATION, eligible);
     }
 
     Station randomStation(Random random, List<Station> excluded, Predicate<Station> eligible) {

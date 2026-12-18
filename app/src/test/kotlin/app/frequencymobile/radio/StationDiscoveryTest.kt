@@ -142,6 +142,18 @@ class StationDiscoveryTest {
         assertNull(next.copy(cycle = 0).scanProgress(requested = true))
     }
 
+    @Test fun successfulAlternateIsPreferredAfterReload() {
+        val alternate = matcher.score(station, video("Fixture0008", 4139))!!
+        val before = available.copy(alternatives = listOf(alternate), retryAfter = 9000, attempts = 1)
+        val after = before.recordPlayed(alternate, 10000)
+        val reloaded = Json.decodeFromString<SourceCatalogue>(Json.encodeToString(
+            SourceCatalogue(records = mapOf(station.id to after))))
+        assertEquals(alternate, reloaded.visibleSource(station.id))
+        assertEquals(listOf(source), reloaded.records.getValue(station.id).alternatives)
+        assertEquals(10000L, reloaded.records.getValue(station.id).playedAt)
+        assertEquals(0L, reloaded.records.getValue(station.id).retryAfter)
+    }
+
     @Test fun savedRecordRoundTripsWithoutAnExpiringStreamUrl() {
         val saved = Json.encodeToString(available)
         assertFalse(saved.contains("googlevideo"))

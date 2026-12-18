@@ -1,4 +1,5 @@
 <resources>
+    <string name="skin_heading">Now Playing skin</string>
     <string name="browse_layout_heading">Browse layout</string>
     <string name="browse_layout_gallery">Gallery</string>
     <string name="browse_layout_original">Original</string>

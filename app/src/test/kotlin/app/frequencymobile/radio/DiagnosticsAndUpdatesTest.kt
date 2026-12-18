@@ -29,6 +29,16 @@ class DiagnosticsAndUpdatesTest {
         assertThrows(IllegalArgumentException::class.java) { releaseLink("../redirect", listOf(asset)) }
     }
 
+    @Test fun automaticUpdateChecksAreSpacedByAtLeast24Hours() {
+        val lastAttempt = 1_800_000_000_000L
+        val day = 24L * 60 * 60 * 1_000
+        assertTrue(automaticUpdateCheckDue(lastAttempt, 0))
+        assertFalse(automaticUpdateCheckDue(lastAttempt, lastAttempt))
+        assertFalse(automaticUpdateCheckDue(lastAttempt + day - 1, lastAttempt))
+        assertTrue(automaticUpdateCheckDue(lastAttempt + day, lastAttempt))
+        assertFalse(automaticUpdateCheckDue(lastAttempt - 1, lastAttempt))
+    }
+
     @Test fun compactGroupsExamplesAndLimitsOutput() {
         val grouped = compactDiagnostics("Header\n", List(170) { "Station $it" to "Search · HTTP 429" })
         assertEquals("Header\n170 × Search · HTTP 429 · e.g. Station 0\n", grouped)

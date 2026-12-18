@@ -1,0 +1,5 @@
+<resources>
+    <string name="changelog_title">What’s new in %1$s</string>
+    <string name="changelog_details">• <b>Favourites play in order</b> when you start from your Favourites list.\n\n• <b>Choose what to shuffle</b> in Settings or by holding Shuffle. Removing the last favourite resets Favourites shuffle to All games.\n\n• <b>Switch recordings without starting over.</b> Hold Play or a station to choose another source. If a source fails, the app tries an available alternate and remembers the one that plays.\n\n• <b>Improved YouTube search</b> for more phone languages.</string>
+    <string name="changelog_dismiss">Got it</string>
+</resources>

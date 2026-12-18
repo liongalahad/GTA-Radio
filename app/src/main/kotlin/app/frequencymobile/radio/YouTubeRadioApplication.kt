@@ -29,6 +29,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,10 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
     override fun source(stationId: String) = discovery.availableSource(stationId)?.let {
         RadioDiscovery.Source(it.video.id, it.video.seconds * 1_000L)
     }
+    override fun checkedSource(stationId: String, videoId: String) =
+        discovery.checkedSource(stationId, videoId)
+    override fun recordings(stationId: String, excluded: Set<String>, includePreferred: Boolean) =
+        discovery.recordings(stationId, excluded, includePreferred)
     override fun availableStationIds() = discovery.availableStationIds()
     override fun requestScan(preferredGame: String, favourites: Set<String>) =
         discovery.requestScan(preferredGame, favourites)
@@ -176,7 +181,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    private val tube = InnerTube(http)
+    private val tube = InnerTube(http).apply { locale = youtubeLocale(Locale.getDefault()) }
     private val cipher = YouTubeCipherService(http)
     private val extractor = InnerTubeExtractor(YtConfigParserImpl(http, tube, cipherService = cipher), cipher, tube)
     private val cache = LruCache<CacheKey, CachedStream>(24)

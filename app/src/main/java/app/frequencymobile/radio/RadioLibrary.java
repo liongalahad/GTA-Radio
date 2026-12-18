@@ -18,6 +18,15 @@ final class RadioLibrary {
     static final String GAMES = "games";
     static final String FAVOURITES = "favourites";
     static final String GAME_PREFIX = "game:";
+    private static final String FAVOURITE_PREFIX = "favourite:";
+
+    static boolean fromFavourites(String id) {
+        return id.startsWith(FAVOURITE_PREFIX);
+    }
+
+    static String stationId(String id) {
+        return fromFavourites(id) ? id.substring(FAVOURITE_PREFIX.length()) : id;
+    }
 
     private final Context context;
     private final Catalog catalog;
@@ -37,8 +46,8 @@ final class RadioLibrary {
             return new MediaItem.Builder().setMediaId(id).setMediaMetadata(folderMetadata(game.name)
                     .setArtworkUri(RadioArtworkProvider.gameUri(context, game)).build()).build();
         }
-        Catalog.Station station = catalog.station(id);
-        return !catalog.available(station) ? null : stationItem(station, true);
+        Catalog.Station station = catalog.station(stationId(id));
+        return !catalog.available(station) ? null : stationItem(station, true, fromFavourites(id));
     }
 
     List<MediaItem> children(String id, Set<String> favourites) {
@@ -50,8 +59,8 @@ final class RadioLibrary {
         }
         if (FAVOURITES.equals(id)) {
             List<MediaItem> stations = new ArrayList<>();
-            for (Catalog.Station station : catalog.availableStations(catalog.stations)) {
-                if (favourites.contains(station.id)) stations.add(stationItem(station, true));
+            for (Catalog.Station station : catalog.availableStations(catalog.favouriteStations(favourites))) {
+                stations.add(stationItem(station, true, true));
             }
             return stations;
         }
@@ -115,17 +124,18 @@ final class RadioLibrary {
 
     private List<MediaItem> stationItems(List<Catalog.Station> stations, boolean showGame) {
         List<MediaItem> items = new ArrayList<>(stations.size());
-        for (Catalog.Station station : stations) items.add(stationItem(station, showGame));
+        for (Catalog.Station station : stations) items.add(stationItem(station, showGame, false));
         return items;
     }
 
-    private MediaItem stationItem(Catalog.Station station, boolean showGame) {
+    private MediaItem stationItem(Catalog.Station station, boolean showGame, boolean fromFavourites) {
         var metadata = new MediaMetadata.Builder().setTitle(station.name)
                 .setArtworkUri(RadioArtworkProvider.stationUri(context, station))
                 .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
                 .setIsBrowsable(false).setIsPlayable(true);
         if (showGame) metadata.setArtist(station.game.name).setAlbumTitle(station.game.name);
-        return new MediaItem.Builder().setMediaId(station.id).setMediaMetadata(metadata.build()).build();
+        String id = fromFavourites ? FAVOURITE_PREFIX + station.id : station.id;
+        return new MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata.build()).build();
     }
 
     private static MediaItem folder(String id, String name) {
