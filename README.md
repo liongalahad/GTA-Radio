@@ -49,7 +49,7 @@ At the start of a scan, the app checks for a newer list if the last successful c
 
 ## Get the app
 
-Download the signed universal APK from [GTA Radio 0.9.8 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.8-beta).
+Download the signed universal APK from [GTA Radio 0.9.9 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.9-beta).
 
 To build the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
 

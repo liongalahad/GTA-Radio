@@ -36,7 +36,7 @@ internal class SourceDirectory(app: Context, private val expected: Set<String>) 
     fun refreshIfDue(now: Long) {
         val next = prefs.getLong("next", 0)
         if (next - now in 1..WEEK_MS) return
-        val branch = if (BuildConfig.BUILD_TYPE == "diagnostic") "diagnostics-and-updates-0.9.7" else "main"
+        val branch = "main"
         val url = "https://raw.githubusercontent.com/liongalahad/GTA-Radio/$branch/app/src/main/assets/station-sources.json"
         try {
             val connection = URL(url).openConnection() as HttpURLConnection

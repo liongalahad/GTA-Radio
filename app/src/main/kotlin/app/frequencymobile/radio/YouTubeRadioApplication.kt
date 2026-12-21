@@ -61,12 +61,16 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
         discovery.checkedSource(stationId, videoId)
     override fun recordings(stationId: String, excluded: Set<String>, includePreferred: Boolean) =
         discovery.recordings(stationId, excluded, includePreferred)
+    override fun localCatalogue() = discovery.localCatalogue()
     override fun availableStationIds() = discovery.availableStationIds()
     override fun requestScan(preferredGame: String, favourites: Set<String>) =
         discovery.requestScan(preferredGame, favourites)
     override fun updatePriority(preferredGame: String, favourites: Set<String>) =
         discovery.updatePriority(preferredGame, favourites)
     override fun setInUse(owner: Any, inUse: Boolean) = discovery.setInUse(owner, inUse)
+    override fun recoveredGeneration() = discovery.recoveredGeneration
+    override fun playbackState(videoId: String?, playing: Boolean, loading: Boolean) =
+        youtube.playbackState(videoId, playing, loading)
     override fun warmStationUrls(videoIds: List<String>) {
         val targets = videoIds.distinct()
         if (targets == warmVideoIds) return
@@ -131,6 +135,14 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
                 }
             }
         }
+    }).setLoadErrorHandlingPolicy(object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val failure = generateSequence<Throwable>(info.exception) { it.cause }.take(6)
+                .filterIsInstance<SourceUnavailable>().firstOrNull()
+            if (failure != null && (failure.incompatible || info.errorCount >= 2))
+                return androidx.media3.common.C.TIME_UNSET
+            return super.getRetryDelayMsFor(info)
+        }
     }).setContinueLoadingCheckIntervalBytes(64 * 1024)
 
     private inner class StationResolver : ResolvingDataSource.Resolver {
@@ -144,7 +156,7 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
             }
             val videoId = uri.getQueryParameter("video")?.takeIf(VIDEO_ID::matches)
                 ?: throw IOException("This station has no validated source.")
-            val resolved = runBlocking { youtube.audioUrl(videoId) }
+            val resolved = runBlocking { youtube.playbackUrl(videoId, uri.pathSegments.joinToString("/")) }
             audio = resolved
             val spec = youtube.resolved(dataSpec, resolved.stream)
             val plan = audioRangePlan(resolved.stream) ?: return spec
@@ -159,7 +171,7 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
     }
 }
 
-internal class SourceUnavailable(message: String, val permanent: Boolean) : IOException(message)
+internal class SourceUnavailable(message: String, val permanent: Boolean, val reconnectable: Boolean = false, val incompatible: Boolean = false) : IOException(message)
 
 private fun audioRangePlan(stream: ExtractedStream): AudioRangePlan? {
     val length = stream.contentLengthBytes?.takeIf { it > 0 } ?: return null
@@ -173,19 +185,129 @@ private fun audioRangePlan(stream: ExtractedStream): AudioRangePlan? {
 
 @UnstableApi
 internal class YouTubeClientConnection(private val connectivity: ConnectivityManager?) {
-    private val http = HttpClient(OkHttp) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 12_000
-            connectTimeoutMillis = 8_000
-            socketTimeoutMillis = 10_000
+    val requestLocale = youtubeLocale(Locale.getDefault())
+    private inner class Session {
+        var users = 0
+        val http = HttpClient(OkHttp) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 12_000
+                connectTimeoutMillis = 8_000
+                socketTimeoutMillis = 10_000
+            }
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        val tube = InnerTube(http).apply { locale = requestLocale }
+        private val cipher = YouTubeCipherService(http)
+        val extractor = InnerTubeExtractor(YtConfigParserImpl(http, tube, cipherService = cipher), cipher, tube)
     }
-    private val tube = InnerTube(http).apply { locale = youtubeLocale(Locale.getDefault()) }
-    private val cipher = YouTubeCipherService(http)
-    private val extractor = InnerTubeExtractor(YtConfigParserImpl(http, tube, cipherService = cipher), cipher, tube)
+    private val sessionLock = Any()
+    private var session = Session()
+    private val gates = RecoveryGates()
+    @Volatile var scanResets = 0
+        private set
+    @Volatile var resets = 0
+        private set
+
+    private suspend fun <T> withSession(action: suspend (Session) -> T): T {
+        val current = synchronized(sessionLock) { session.also { it.users++ } }
+        try {
+            return action(current)
+        } finally {
+            val retired = synchronized(sessionLock) { --current.users == 0 && current !== session }
+            if (retired) current.http.close()
+        }
+    }
+
+    @Volatile private var activeId: String? = null
+    @Volatile var loading = false
+        private set
+    private var playing = false
+    private var idleSince = SystemClock.elapsedRealtime()
+    private var lastNetwork = connectivity?.activeNetwork
+    private var pendingReason: String? = null
+    private val log = PlaybackDiagnostics.shared
+
+    fun playbackState(id: String?, isPlaying: Boolean, busy: Boolean) {
+        synchronized(sessionLock) {
+            activeId = id
+            loading = busy
+            val now = SystemClock.elapsedRealtime()
+            if (playing && !isPlaying) idleSince = now
+            if (!playing && (busy || isPlaying)) {
+                pendingReason = refreshReason(now - idleSince, false) ?: pendingReason
+                idleSince = now
+            }
+            playing = isPlaying
+        }
+    }
+
+    private fun rotate(station: String, reason: String, id: String? = null,
+        incompatible: Boolean = false, expected: Session? = null): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        val retired = synchronized(sessionLock) {
+            if (expected != null && expected !== session) return true
+            if (id != null && activeId != id) return false
+            if (station == "Scan" && loading) return false
+            val recovery = if (station == "Scan") gates.discovery else gates.playback
+            val wait = recovery.remaining(start)
+            if (wait > 0) {
+                log.record(station, "Refresh skipped · cooldown ${(wait + 999) / 1000}s")
+                return false
+            }
+            if (id == null) recovery.reset(start)
+            else if (!recovery.failed(id, start, incompatible)) return false
+            val old = session
+            session = Session()
+            cache.evictAll()
+            pendingReason = null
+            if (station == "Scan") scanResets++
+            resets++
+            old.takeIf { it.users == 0 }
+        }
+        retired?.http?.close()
+        log.record(station, "YouTube session refreshed · $reason · ${SystemClock.elapsedRealtime() - start} ms")
+        return true
+    }
+
+    fun refreshForScan() = rotate("Scan", "three failed checks")
+
+    suspend fun playbackUrl(id: String, station: String): AudioUrl {
+        if (activeId != id) return audioUrl(id) // background preload
+        val network = connectivity?.activeNetwork
+        val reason = synchronized(sessionLock) {
+            val changed = network != null && lastNetwork != null && network != lastNetwork
+            if (network != null) lastNetwork = network
+            val why = refreshReason(0, changed) ?: pendingReason
+            pendingReason = null
+            why
+        }
+        val refreshed = reason != null && rotate(station, reason)
+        val original = synchronized(sessionLock) { session }
+        val start = SystemClock.elapsedRealtime()
+        return withTimeoutOrNull(8_000L) {
+            try {
+                foregroundUrl(id, false).also { synchronized(sessionLock) { gates.playback.success(id) } }
+            } catch (error: SourceUnavailable) {
+                if (!error.reconnectable || activeId != id) throw error
+                if (!refreshed && !rotate(station, error.message.orEmpty(), id, error.incompatible, original)) throw error
+                if (activeId != id) throw error
+                log.record(station, "Retrying original recording")
+                try {
+                    foregroundUrl(id, true).also {
+                        log.record(station, "Stream resolved after refresh · ${SystemClock.elapsedRealtime() - start} ms")
+                    }
+                } catch (e: IOException) {
+                    log.record(station, "Retry failed · " + (if (e is SourceUnavailable) e.message else e.javaClass.simpleName))
+                    throw e
+                }
+            }
+        } ?: throw java.net.SocketTimeoutException("Station lookup timed out")
+    }
+
     private val cache = LruCache<CacheKey, CachedStream>(24)
-    private val requests = mutableMapOf<CacheKey, Request>()
+    private val requests = mutableMapOf<Pair<CacheKey, Boolean>, Request>()
+    private suspend fun foregroundUrl(id: String, refresh: Boolean) =
+        resolveAudio(CacheKey(id, connectivity?.activeNetwork), refresh, 20_000, true)
     val dataSources = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(8_000)
 
     private data class CachedStream(val stream: ExtractedStream, val cachedAt: Long)
@@ -193,9 +315,9 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     internal data class AudioUrl(val key: CacheKey, val stream: ExtractedStream, val fromCache: Boolean)
     private class Request(val mutex: Mutex = Mutex(), var users: Int = 0)
 
-    suspend fun search(query: String): List<VideoCandidate> = withTimeoutOrNull(18_000) {
+    suspend fun search(query: String): List<VideoCandidate> = withSession { current -> withTimeoutOrNull(18_000) {
         val response = try {
-            tube.search(YouTubeClient.WEB, query = query, setLogin = false)
+            current.tube.search(YouTubeClient.WEB, query = query, setLogin = false)
         } catch (error: Exception) {
             throw TemporaryStationCheck(failureDetail("Search request", error))
         }
@@ -205,7 +327,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         } catch (error: Exception) {
             throw TemporaryStationCheck(failureDetail("Search parsing", error))
         }
-    } ?: throw TemporaryStationCheck("Search · timed out after 18 s")
+    } ?: throw TemporaryStationCheck("Search · timed out after 18 s") }
 
     suspend fun warmAudio(id: String) {
         val network = connectivity?.activeNetwork ?: return
@@ -217,6 +339,11 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
 
     suspend fun directAudio(id: String, refresh: Boolean = false): ExtractedStream =
         audioUrl(id, refresh).stream
+
+    fun confirmedGeneration(id: String): Int = synchronized(sessionLock) {
+        // A reset clears this cache. A pre-buffered recording alone cannot confirm a new session.
+        if (cache.get(CacheKey(id, connectivity?.activeNetwork)) != null) resets else 0
+    }
 
     fun playbackFormat(id: String): String? {
         val stream = cache.get(CacheKey(id, connectivity?.activeNetwork))?.stream ?: return null
@@ -240,40 +367,46 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         if (cache.get(audio.key)?.stream === audio.stream) cache.remove(audio.key)
     }
 
-    private suspend fun resolveAudio(key: CacheKey, refresh: Boolean, marginMs: Long): AudioUrl {
+    private suspend fun resolveAudio(key: CacheKey, refresh: Boolean, marginMs: Long, foreground: Boolean = false): AudioUrl {
         if (!refresh) cached(key, marginMs)?.let { return AudioUrl(key, it, fromCache = true) }
         val request = synchronized(requests) {
-            requests.getOrPut(key, ::Request).also { it.users++ }
+            requests.getOrPut(key to foreground, ::Request).also { it.users++ }
         }
         try {
             return request.mutex.withLock {
                 if (!refresh) cached(key, marginMs)?.let { return@withLock AudioUrl(key, it, fromCache = true) }
-                val stream = extractAudio(key.videoId)
-                if (connectivity?.activeNetwork == key.network) {
-                    cache.put(key, CachedStream(stream, SystemClock.elapsedRealtime()))
+                withSession { current ->
+                    val stream = extractAudio(key.videoId, current)
+                    synchronized(sessionLock) {
+                        if (current === session && connectivity?.activeNetwork == key.network) {
+                            cache.put(key, CachedStream(stream, SystemClock.elapsedRealtime()))
+                        }
+                    }
+                    AudioUrl(key, stream, fromCache = false)
                 }
-                AudioUrl(key, stream, fromCache = false)
             }
         } finally {
             synchronized(requests) {
-                if (--request.users == 0) requests.remove(key)
+                if (--request.users == 0) requests.remove(key to foreground)
             }
         }
     }
 
-    private suspend fun extractAudio(id: String): ExtractedStream {
+    private suspend fun extractAudio(id: String, current: Session): ExtractedStream {
         val stream = try {
             withTimeoutOrNull(25_000) {
-                extractor.extract(id, ContentHints(wantVideo = false), audioQuality = AudioQuality.MP4)
+                current.extractor.extract(id, ContentHints(wantVideo = false), audioQuality = AudioQuality.MP4)
                     ?: throw SourceUnavailable("No audio stream.", false)
             } ?: throw java.net.SocketTimeoutException("Opening the recording timed out.")
         } catch (error: StreamResolveException) {
             val restricted = error.reason in setOf(StreamResolveException.Reason.UNAVAILABLE,
                 StreamResolveException.Reason.AGE_RESTRICTED)
-            throw SourceUnavailable("Audio resolution failed (${error.reason.name}).", restricted)
+            throw SourceUnavailable("Audio resolution failed (${error.reason.name}).", restricted,
+                error.reason.name in setOf("UNAVAILABLE", "NETWORK"))
         }
         if (stream.sabrBootstrap != null || stream.mimeType?.substringBefore(';') != "audio/mp4") {
-            throw SourceUnavailable("No compatible direct MP4 audio.", true)
+            val reason = if (stream.sabrBootstrap != null) "No direct stream (SABR)" else "Unexpected audio type (non-MP4)"
+            throw SourceUnavailable(reason, false, reconnectable = true, incompatible = true)
         }
         val uri = Uri.parse(stream.audioUrl)
         val host = uri.host.orEmpty()

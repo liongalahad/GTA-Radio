@@ -45,7 +45,7 @@ internal fun releaseLink(tag: String, assets: List<String>): String {
 }
 
 internal fun automaticUpdateCheckDue(now: Long, lastAttempt: Long): Boolean =
-    lastAttempt == 0L || now - lastAttempt >= DAY
+    lastAttempt == 0L || lastAttempt - now >= DAY || now - lastAttempt >= DAY
 
 private data class Release(val tag: String, val link: String)
 

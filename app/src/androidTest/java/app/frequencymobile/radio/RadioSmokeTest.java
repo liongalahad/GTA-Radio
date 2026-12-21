@@ -43,13 +43,15 @@ public final class RadioSmokeTest extends Instrumentation {
             verifyBrowseLayoutPreferences();
             Catalog catalog = Catalog.get(getTargetContext());
             verifyBundledCatalogue(catalog);
+            // Connect the legacy browser before opening the phone UI or waiting for source restore.
+            // This models Android Auto connecting to a cold service.
+            String root = connect();
             if (playbackRequested) {
                 launchedActivity = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 check(catalog.discovery.scanRequested(), "Run a radio scan in the app before the live playback test");
                 await(() -> !catalog.discovery.catalogueRestoring(), "Restore saved YouTube sources");
             }
-            String root = connect();
             verifyCatalogue(root, catalog);
             MediaController controller = new MediaController(getTargetContext(), browser.getSessionToken());
             check(controller.getPlaybackState().getState() != PlaybackState.STATE_PLAYING, "No autoplay on connection");
@@ -73,7 +75,7 @@ public final class RadioSmokeTest extends Instrumentation {
         target.deleteSharedPreferences(name);
         var prefs = target.getSharedPreferences(name, Context.MODE_PRIVATE);
         try {
-            check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.RETRO, "Fresh install uses Retro radio");
+            check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.SYNTHPOP, "Fresh install uses Synthpop");
             prefs.edit().putBoolean("retro_radio_skin", false).apply();
             check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.MODERN, "Preserve legacy Modern selection");
             prefs.edit().putBoolean("retro_radio_skin", true).apply();
@@ -168,7 +170,7 @@ public final class RadioSmokeTest extends Instrumentation {
         }
         check(stationIds.equals(catalog.discovery.availableStationIds()), "Browse includes the available YouTube sources");
         for (MediaBrowser.MediaItem station : children(tabs.get(1).getMediaId())) {
-            check(stationIds.contains(station.getMediaId()), "Favourites contain only available sources");
+            check(stationIds.contains(RadioLibrary.stationId(station.getMediaId())), "Favourites contain only available sources");
         }
     }
 

@@ -18,10 +18,13 @@ public interface RadioDiscovery {
     void requestScan(String preferredGame, Set<String> favourites);
     void updatePriority(String preferredGame, Set<String> favourites);
     void setInUse(Object owner, boolean inUse);
+    int recoveredGeneration();
+    void playbackState(String videoId, boolean playing, boolean loading);
     void warmStationUrls(List<String> videoIds);
     void reassessSource(String stationId, String videoId, Function<Source, ListenableFuture<Boolean>> buffer);
     boolean scanRequested();
     boolean catalogueRestoring();
+    ListenableFuture<Boolean> localCatalogue();
     boolean initialScanComplete();
     void addDiscoveryListener(Runnable listener);
     void removeDiscoveryListener(Runnable listener);

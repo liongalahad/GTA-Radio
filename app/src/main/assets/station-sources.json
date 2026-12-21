@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "stations": {
     "gta1/n-ct-fm": ["BZTpSsAbbgE", "LTnXhpncxuA", "mE5QQdVj9Fk"],
     "gta1/radio-76-fm": ["dagTCQ-dPDY", "iLhesTRw16c", "TE_ElOiPfzQ"],
@@ -163,7 +163,7 @@
     "vi/the-sniper-of-la-perle": ["zYTQuZuzSqY", "0Y3ubuk5dHs", "cofHSbPqQM8"],
     "vi/drunk-kings": ["7sqUadYuiyM"],
     "vi/final-act": ["d-MlMbloVV8"],
-    "vi/fuck-marry-murder": ["gAZ1KuHHMrw"],
+    "vi/fuck-marry-murder": ["yGq7Edtl-ps", "gAZ1KuHHMrw"],
     "vi/the-safe-trap": ["r49m8lWlv2U", "1NZSlhvp7ck"],
     "vi/vice-city-true-stories": ["B1pkLW8on_o", "bhrTYkrj7O4"]
   }

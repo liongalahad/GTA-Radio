@@ -90,6 +90,16 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
                 .build();
     }
 
+    void retryAfterRecovery() {
+        boolean retry = failures.resetAfterRecovery();
+        buffers.values().removeIf(buffer -> {
+            if (!buffer.failed) return false;
+            buffer.source.releasePreloadMediaSource();
+            return true;
+        });
+        if (retry) diagnostics.record("Preload", "Session recovered · retrying nearby stations");
+    }
+
     void refresh(List<Target> targets) {
         long now = SystemClock.elapsedRealtime();
         buffers.values().removeIf(buffer -> {

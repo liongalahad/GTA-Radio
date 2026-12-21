@@ -90,6 +90,9 @@ internal class StationMatcher(games: List<GameIdentity>, stations: List<MasterSt
     private val eflc = Regex("\\b(eflc|episodes from liberty city)\\b")
     private val episodes = Regex("\\b(tlad|tbogt|the lost and damned|the ballad of gay tony)\\b")
 
+    fun untried(station: MasterStation, candidates: Collection<VideoCandidate>, tried: Set<String>) =
+        rank(station, candidates.filterNot { it.id in tried })
+
     fun rank(station: MasterStation, candidates: Collection<VideoCandidate>): List<RankedSource> =
         candidates.distinctBy(VideoCandidate::id).mapNotNull { score(station, it) }
             .sortedWith(compareByDescending<RankedSource> { durationPriority(station, it) }
@@ -115,7 +118,11 @@ internal class StationMatcher(games: List<GameIdentity>, stations: List<MasterSt
 
     fun score(station: MasterStation, video: VideoCandidate): RankedSource? {
         if (!VIDEO_ID.matches(video.id) || video.seconds <= 0) return null
-        val title = stationWords(video.title)
+        // The full podcast title masks a letter and labels a GTA 5 Easter egg in parentheses.
+        val title = if (station.id == "vi/fuck-marry-murder" && video.id == "yGq7Edtl-ps") {
+            stationWords(video.title.removeSuffix("(GTA 5 Easter Eggs)")
+                .replace("F*ck", "Fuck", ignoreCase = true))
+        } else stationWords(video.title)
         val description = stationWords(video.description)
         if (rejected.containsMatchIn(title) || Regex("\\b(song|track) removed\\b").containsMatchIn(description)) return null
         val names = stationTerms.getValue(station.id)

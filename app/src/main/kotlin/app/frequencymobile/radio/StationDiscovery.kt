@@ -32,7 +32,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.SerializationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,7 +59,15 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     private val stationChecks = ConcurrentHashMap<String, Mutex>()
     private val checkedRecordings = ConcurrentHashMap<String, Map<String, RankedSource>>()
     private val json = Json { ignoreUnknownKeys = true }
+    private val scanBackoff = ScanBackoff()
+    private var probeId: String? = null
     private var worker: Job? = null
+    @Volatile var recoveredGeneration = 0
+        private set
+    private var repairOffset = 0
+    private val retryIndex = mutableMapOf<String, Int>()
+    private var repairGeneration = 0
+    private var nextRepair = 0L
     @Volatile private var restored = false
     @Volatile private var requested = preferences.getBoolean("scan_started", false)
     @Volatile private var saved = SourceCatalogue()
@@ -97,20 +105,34 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 val known = (listOfNotNull(primary) + record.alternatives).associateBy { it.video.id }
                 val selected = listOfNotNull(primary?.takeIf { includePreferred && it.video.id !in excluded })
                 val blocked = excluded + record.rejectedIds + selected.map { it.video.id }
+                val limit = if (includePreferred) 3 else (3 - excluded.size).coerceAtLeast(0)
                 val candidates = (known.keys + directory.current.stations.getValue(id))
-                    .distinct().filterNot { it in blocked }.take(3)
+                    .distinct().filterNot { it in blocked }.take(limit)
                 suspend fun check(ids: List<String>, metadata: Map<String, RankedSource>) = coroutineScope {
-                    ids.map { candidate ->
+                    if (ids.isEmpty()) return@coroutineScope emptyList<RankedSource>()
+                    val completed = Channel<RankedSource?>(ids.size)
+                    val jobs = ids.map { candidate ->
                         async {
                             val checked = withTimeoutOrNull(10_000L) {
                                 validate(station, metadata[candidate], videoId = candidate)
                             }
-                            (checked as? AudioCheck.Verified)?.match
+                            (checked as? AudioCheck.Verified)?.match.also { completed.trySend(it) }
                         }
-                    }.awaitAll().filterNotNull()
+                    }
+                    if (includePreferred) jobs.awaitAll().filterNotNull()
+                    else {
+                        var winner: RankedSource? = null
+                        for (index in ids.indices) {
+                            winner = completed.receive()
+                            if (winner != null) break
+                        }
+                        jobs.forEach { it.cancel() }
+                        listOfNotNull(winner)
+                    }
                 }
                 val alternatives = check(candidates, known).ifEmpty {
-                    withTimeoutOrNull(10_000L) {
+                    if (!includePreferred) PlaybackDiagnostics.shared.record(id, "Searching for a replacement")
+                    withTimeoutOrNull(6_000L) {
                         val found = try {
                             findMatches(station, blocked + candidates).take(2)
                         } catch (_: IOException) {
@@ -182,7 +204,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         } else if (saved.initialComplete && saved.cycle == 0L && worker?.isActive != true) {
             forceRefresh = true
         }
-        resumeAfter = 0
+        if (saved.cycle == 0L) resumeAfter = 0
         startIfDue()
         publish()
     }
@@ -191,7 +213,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         val now = System.currentTimeMillis()
         if (!requested || users.isEmpty() || worker?.isActive == true || now < resumeAfter) return
         val snapshot = saved
-        if (restored && !forceRefresh && snapshot.pendingRepairs.isEmpty() &&
+        val repair = recoveredGeneration > repairGeneration && now >= nextRepair &&
+            snapshot.cycle == 0L && !forceRefresh && snapshot.sabrRetries().isNotEmpty()
+        if (!repair && restored && !forceRefresh && snapshot.pendingRepairs.none { (snapshot.records[it]?.retryAfter ?: 0) <= now } &&
+            snapshot.directoryVersion >= directory.current.version &&
             !cycleDue(now, snapshot.lastAttemptFinished, snapshot.cycle)) return
         worker = scope.launch {
             active = true
@@ -200,7 +225,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             try {
                 restore()
                 if (connected()) {
-                    runCycle()
+                    if (repair) retryMissingSabr() else runCycle()
                 } else {
                     pause("Waiting for an internet connection.")
                 }
@@ -226,17 +251,44 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         resumeAfter = System.currentTimeMillis() + 30_000 + Random.nextLong(3_000)
     }
 
+    fun localCatalogue(): ListenableFuture<Boolean> {
+        val ready = SettableFuture.create<Boolean>()
+        if (restored || !requested) ready.set(true)
+        else scope.launch {
+            try {
+                restore()
+                ready.set(true)
+            } catch (_: IOException) {
+                issue = "Could not read saved stations."
+                ready.set(false)
+            }
+        }
+        return ready
+    }
+
     private fun restore() = synchronized(lock) {
         if (restored) return@synchronized
         val encoded = preferences.getString("catalogue", null)
         if (encoded != null) {
             val previous = try {
                 json.decodeFromString<SourceCatalogue>(encoded)
-            } catch (_: SerializationException) {
-                throw IOException("Could not read the station catalogue.")
+            } catch (_: IllegalArgumentException) { null }
+            if (previous == null || previous.version != 1) {
+                if (!preferences.edit().putString("catalogue_quarantine", encoded)
+                        .remove("catalogue").commit()) throw IOException("Unable to back up unreadable catalogue")
+                PlaybackDiagnostics.shared.record("Scan", "Unreadable catalogue backed up · rebuilding")
+                restored = true
+                publish()
+                return@synchronized
             }
-            if (previous.version != 1) throw IOException("Unsupported catalogue version.")
             saved = previous
+            directoryVersion = directory.current.version
+            if (previous.directoryVersion in 1 until directoryVersion && previous.cycle == 0L) {
+                val missing = previous.records.filterValues { it.primary == null || it.retryAfter > 0 }.keys
+                saved = previous.copy(directoryVersion = directoryVersion,
+                    pendingRepairs = previous.pendingRepairs + missing,
+                    lastSuccessfulCheck = if (missing.isEmpty()) previous.lastSuccessfulCheck else 0)
+            }
             // Retry missing stations once when upgrading from a search-only build.
             if (previous.directoryVersion == 0 && previous.records.values.any { it.status == SourceStatus.UNAVAILABLE }) {
                 saved = previous.copy(cycle = 0, lastAttemptFinished = 0)
@@ -258,6 +310,56 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         if (refresh) publish()
     }
 
+    private fun confirmSession(videoId: String) {
+        val generation = youtube.confirmedGeneration(videoId)
+        if (generation == 0) return
+        handler.post {
+            if (generation <= recoveredGeneration) return@post
+            recoveredGeneration = generation
+            publish()
+            startIfDue()
+        }
+    }
+
+    // Run on the scan worker only, after regular verification finishes. No search or session reset.
+    private suspend fun retryMissingSabr() {
+        val generation = recoveredGeneration
+        val targets = saved.sabrRetries(repairOffset)
+        repairOffset += targets.size
+        val log = PlaybackDiagnostics.shared
+        delay(1500)
+        for (id in targets) {
+            while (youtube.loading) delay(250)
+            if (youtube.resets != generation || !connected()) return
+            val station = master.firstOrNull { it.id == id } ?: continue
+            val ok = checkLock(id).withLock {
+                val old = saved.records[id] ?: return@withLock true
+                if (!old.missingSabr()) return@withLock true
+                val ids = directory.current.stations.getValue(id)
+                val index = retryIndex[id] ?: 0
+                val candidate = ids[index.mod(ids.size)]
+                retryIndex[id] = index + 1
+                val verified = withTimeoutOrNull(8000L) {
+                    validate(station, null, refresh = true, videoId = candidate)
+                } as? AudioCheck.Verified ?: return@withLock false
+                val now = System.currentTimeMillis()
+                commit { db ->
+                    if (db.records[id] != old) return@commit db
+                    db.copy(records = db.records + (id to old.copy(status = SourceStatus.AVAILABLE,
+                        primary = verified.match, reason = "Verified after session recovery",
+                        validatedAt = now, discoveredAt = now, attempts = 0, retryAfter = 0,
+                        rejectedIds = old.rejectedIds - candidate)))
+                }
+                directoryHits++
+                true
+            }
+            log.record(id, if (ok) "SABR retry verified" else "SABR retry still unavailable")
+            delay(750)
+        }
+        repairGeneration = generation
+        nextRepair = System.currentTimeMillis() + 120_000L
+    }
+
     private suspend fun runCycle() {
         var snapshot = saved
         if (snapshot.cycle == 0L) {
@@ -276,6 +378,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         while (true) {
             snapshot = saved
             val now = System.currentTimeMillis()
+            while (youtube.loading) delay(200)
             val order = priority
             val station = master.asSequence().filter {
                 val old = snapshot.records[it.id]
@@ -308,12 +411,50 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 }
                 checked
             }
-            networkFailures = if (result.retryAfter != 0L) networkFailures + 1 else 0
-            if (networkFailures >= 3) {
+            if (result.retryAfter != 0L) {
+                networkFailures++
+                if (result.primary != null) probeId = station.id
+            } else {
+                networkFailures = 0
+                if (result.primary != null) {
+                    scanBackoff.recovered()
+                    probeId = null
+                }
+            }
+            if (networkFailures >= 3 || result.reason.contains("HTTP 429")) {
                 if (saved.records.values.count { it.checkedCycle == cycle } == master.size) {
                     commit { if (it.initialComplete) it else it.copy(initialComplete = true) }
                 }
-                pause("Some YouTube checks are waiting to retry.")
+                while (youtube.loading) delay(200)
+                val probe = master.firstOrNull { it.id == probeId }
+                    ?: master.firstOrNull { saved.visibleSource(it.id) != null }
+                val source = probe?.let { saved.visibleSource(it.id) }
+                val log = PlaybackDiagnostics.shared
+                if (!result.reason.contains("HTTP 429") && probe != null && source != null && youtube.refreshForScan()) {
+                    val check = withTimeoutOrNull(8_000L) { validate(probe, source, refresh = true) }
+                    if (check is AudioCheck.Verified) {
+                        confirmSession(source.video.id)
+                        log.record(probe.id, "Scan probe recovered · continuing")
+                        checkLock(probe.id).withLock {
+                            commit { db ->
+                                val record = db.records[probe.id] ?: return@commit db
+                                if (record.primary != source) return@commit db
+                                db.copy(records = db.records + (probe.id to record.copy(
+                                    reason = "Audio endpoint verified", checkedCycle = cycle,
+                                    retryAfter = 0, attempts = 0, validatedAt = System.currentTimeMillis())))
+                            }
+                        }
+                        networkFailures = 0
+                        scanBackoff.recovered()
+                        probeId = null
+                        continue
+                    }
+                    log.record(probe.id, "Scan probe unsuccessful")
+                }
+                val minutes = if (result.reason.contains("HTTP 429")) 15 else scanBackoff.nextMinutes()
+                issue = "Checks paused · retry after $minutes min while in use."
+                resumeAfter = System.currentTimeMillis() + minutes * 60_000L
+                log.record("Scan", "Paused for $minutes min")
                 break
             }
             delay(350 + Random.nextLong(150))
@@ -330,8 +471,12 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             commit { it.copy(initialComplete = true) }
             return
         }
-        val success = records.none { it.retryAfter != 0L }
+        val success = records.fullyChecked()
         commit { it.copy(initialComplete = true, cycle = 0, lastAttemptFinished = now,
+            pendingRepairs = it.records.filterValues { r -> r.retryAfter > 0 }.keys,
+            records = it.records.mapValues { (_, r) ->
+                if (r.retryAfter > 0) r.copy(retryAfter = now + 15 * 60_000L) else r
+            },
             lastSuccessfulCheck = if (success) now else it.lastSuccessfulCheck) }
     }
 
@@ -341,36 +486,39 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             return recheckStation(previous, System::currentTimeMillis,
                 validate = { primary ->
                     val check = validate(station, primary, refresh = true)
-                    if (check is AudioCheck.Retry) {
+                    if (check is AudioCheck.Retry && "HTTP 429" !in check.reason) {
                         val tried = (previous?.rejectedIds.orEmpty() + primary.video.id).toMutableSet()
                         val alternate = directoryMatch(station, tried)
                         if (alternate != null) AudioCheck.Verified(alternate) else check
                     } else check
-                },
-                invalidate = { invalidated ->
-                    commit { it.copy(records = it.records + (station.id to invalidated)) }
                 },
                 findReplacement = { findSource(station, it) })
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             val liveRecord = saved.records[station.id]
-            val attempts = if (liveRecord?.checkedCycle == cycle) liveRecord.attempts + 1 else 1
-            val reason = failureDetail("Station check", error)
-            return (liveRecord ?: StationRecord(SourceStatus.UNAVAILABLE, reason))
-                .copy(reason = reason, retryAfter = delayUntil(), attempts = attempts)
+            return liveRecord.retryCheck(failureDetail("Station check", error), cycle, delayUntil())
         }
     }
 
     private suspend fun repairPending() {
-        for (id in saved.pendingRepairs) {
+        val now = System.currentTimeMillis()
+        for (id in saved.pendingRepairs.filter { (saved.records[it]?.retryAfter ?: 0) <= now }.take(3)) {
+            while (youtube.loading) delay(250)
             val station = master.firstOrNull { it.id == id } ?: continue
             checkLock(id).withLock {
                 if (id !in saved.pendingRepairs) return@withLock
                 val result = attempt(station, saved.records[id], 0)
                 commit { db ->
-                    db.copy(records = db.records + (id to result), pendingRepairs = db.pendingRepairs - id)
+                    val retry = result.retryAfter > 0
+                    val next = if (retry) result.copy(retryAfter = now + 3600_000L) else result
+                    db.copy(records = db.records + (id to next),
+                        pendingRepairs = if (retry) db.pendingRepairs else db.pendingRepairs - id)
                 }
+            }
+            if (saved.records[id]?.reason?.contains("HTTP 429") == true) {
+                resumeAfter = now + 15 * 60_000L
+                break
             }
         }
     }
@@ -390,9 +538,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         var transient: String? = null
         val tried = excluded.toMutableSet()
         var directoryFailure: String? = null
+        var candidateFailure: String? = null
         directoryMatch(station, tried, failed = { check ->
             when (check) {
-                is AudioCheck.Retry -> { transient = check.reason; directoryFailure = check.reason }
+                is AudioCheck.Retry -> { if ("HTTP 429" in check.reason) throw TemporaryStationCheck(check.reason); transient = check.reason; directoryFailure = check.reason }
                 is AudioCheck.Ineligible -> if (directoryFailure == null) directoryFailure = check.reason
                 else -> Unit
             }
@@ -410,7 +559,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                         check.match, candidates.filterNot { it.video.id == candidate.video.id }.take(3),
                         discoveredAt = discovered, validatedAt = System.currentTimeMillis())
                     is AudioCheck.Retry -> transient = check.reason
-                    is AudioCheck.Ineligible -> Unit
+                    is AudioCheck.Ineligible -> candidateFailure = check.reason
                 }
             }
             return null
@@ -418,7 +567,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         tryCandidates(matcher.rank(station, cached.map(RankedSource::video)))?.let { return it }
         searches++
         val candidates = try {
-            findMatches(station, excluded).take(4)
+            findMatches(station, tried, onRejected = { candidateFailure = it }).take(4)
         } catch (error: TemporaryStationCheck) {
             val reason = directoryFailure ?: throw error
             throw TemporaryStationCheck("Directory: $reason · ${error.detail}")
@@ -429,23 +578,19 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         }
         tryCandidates(candidates)?.let { return it }
         val issue = transient
+        val reason = lookupDetail(directoryFailure, candidateFailure, candidates.isEmpty())
         if (issue != null) {
-            commit { db -> db.copy(records = db.records + (station.id to StationRecord(SourceStatus.UNAVAILABLE,
-                issue, alternatives = candidates.take(3), discoveredAt = discovered,
-                checkedCycle = previous?.checkedCycle ?: 0, attempts = previous?.attempts ?: 0,
-                rejectedIds = excluded))) }
-            throw TemporaryStationCheck(issue)
+            throw TemporaryStationCheck(if (reason.contains(issue)) reason else "$issue · $reason")
         }
-        return StationRecord(SourceStatus.UNAVAILABLE,
-            if (candidates.isEmpty()) "No high-confidence match" else "No compatible audio",
+        return StationRecord(SourceStatus.UNAVAILABLE, reason,
             alternatives = candidates.take(3), discoveredAt = discovered, rejectedIds = excluded)
     }
 
     private suspend fun findMatches(station: MasterStation, rejected: Set<String>,
-        searchBoth: Boolean = false): List<RankedSource> {
+        searchBoth: Boolean = false, onRejected: (String) -> Unit = {}): List<RankedSource> {
         val name = if (station.edition == "eflc") "GTA Episodes from Liberty City" else station.game.aliases.first()
         val first = youtube.search("$name ${station.name} full radio station")
-        val ranked = matcher.rank(station, first).filterNot { it.video.id in rejected }
+        val ranked = matcher.untried(station, first, rejected)
         val firstBest = ranked.firstOrNull()
         if (!searchBoth && firstBest != null && firstBest.score >= 90 && !matcher.ambiguous(station, ranked) &&
             kotlin.math.abs(firstBest.video.seconds - station.references.first()) <= 1) return ranked
@@ -457,7 +602,10 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             if (!searchBoth) throw error
             emptyList()
         }
-        return matcher.rank(station, first + second).filterNot { it.video.id in rejected }
+        val all = first + second
+        val remaining = matcher.untried(station, all, rejected)
+        if (remaining.isEmpty() && all.any { it.id in rejected }) onRejected("No new matching recording")
+        return remaining
     }
 
     private suspend fun validate(station: MasterStation, candidate: RankedSource?,
@@ -477,7 +625,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             metadata.channelId ?: prior?.channelId, metadata.author ?: prior?.channel,
             metadata.durationSeconds?.takeUnless { metadata.isLive } ?: return AudioCheck.Ineligible("No recording duration"),
             prior?.description.orEmpty())
-        val verified = matcher.score(station, actual) ?: return AudioCheck.Ineligible("Source identity or duration changed")
+        val verified = matcher.score(station, actual) ?: return AudioCheck.Ineligible("Source identity or duration changed", confirmedMismatch = true)
         return try {
             youtube.checkTransfer(stream)
             AudioCheck.Verified(verified)
@@ -487,15 +635,16 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     }
 
     fun recordPlayback(id: String, videoId: String) {
+        confirmSession(videoId)
         val now = System.currentTimeMillis()
         val record = saved.records[id] ?: return
         val candidate = record.primary?.takeIf { it.video.id == videoId }
             ?: checkedRecordings[id]?.get(videoId) ?: return
-        if (record.primary?.video?.id == videoId && now - record.playedAt < 60_000) return
+        if (record.primary?.video?.id == videoId && record.retryAfter == 0L && now - record.playedAt in 0L until 60_000) return
         scope.launch {
             try {
                 checkLock(id).withLock {
-                    commit(refresh = record.primary?.video?.id != videoId) { db ->
+                    commit(refresh = record.retryAfter > 0 || record.primary?.video?.id != videoId) { db ->
                         val current = db.records[id] ?: return@commit db
                         if (now < current.playedAt) return@commit db
                         db.copy(records = db.records + (id to current.recordPlayed(candidate, now)),
@@ -553,6 +702,8 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             val current = db.records[id] ?: return@commit db
             val currentSource = current.primary ?: return@commit db
             if (current.status != SourceStatus.AVAILABLE || currentSource.video.id != videoId) return@commit db
+            if (current.playedAt > 0) return@commit db.copy(records = db.records + (id to current.copy(
+                alternatives = (listOf(replacement) + current.alternatives).distinctBy { it.video.id }.take(6))))
             val updated = current.copy(reason = "Replacement audio buffered", primary = replacement,
                 alternatives = (listOf(currentSource) + current.alternatives)
                     .filterNot { it.video.id == replacement.video.id }.distinctBy { it.video.id },
@@ -596,10 +747,13 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     fun report(compact: Boolean): String {
         val snapshot = saved
         val device = buildString {
+            val deviceLocale = Locale.getDefault()
             appendLine("GTA Radio ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            appendLine("${Build.MANUFACTURER} ${Build.MODEL} · ${Locale.getDefault().toLanguageTag()}")
+            appendLine("${Build.MANUFACTURER} ${Build.MODEL} · ${deviceLocale.toLanguageTag()}")
             appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.CODENAME}) · ${Build.ID}")
             append("API ${Build.VERSION.SDK_INT} · preview SDK ${Build.VERSION.PREVIEW_SDK_INT}")
+            val requestLocale = youtube.requestLocale
+            append("\nYouTube request locale: hl=${requestLocale.hl} · gl=${requestLocale.gl.ifEmpty { "(none)" }}")
         }
         if (!restored) return "$device\n${status()}".take(4000)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -607,6 +761,9 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         val header = buildString {
             appendLine(device)
             appendLine(status())
+            appendLine("Session resets · playback ${youtube.resets - youtube.scanResets} · scan ${youtube.scanResets}")
+            val retained = snapshot.records.values.count { it.retryAfter > 0 && it.primary != null }
+            if (retained > 0) appendLine("$retained saved recordings awaiting verification")
             appendLine("Directory v$directoryVersion · $directoryHits matches · $searches search fallbacks this session")
             snapshot.scanProgress(requested)?.let {
                 appendLine("${it.checked}/${master.size} checked · ${it.available} playable")

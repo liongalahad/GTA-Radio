@@ -11,6 +11,12 @@ final class PreloadFailures {
 
     private final Map<String, Failure> failures = new HashMap<>();
 
+    boolean resetAfterRecovery() {
+        boolean hadFailures = !failures.isEmpty();
+        failures.clear();
+        return hadFailures;
+    }
+
     boolean recordFailure(String stationId, String videoId, long now) {
         Failure previous = recentFailure(stationId, videoId, now);
         int attempts = previous == null ? 1 : previous.attempts + 1;

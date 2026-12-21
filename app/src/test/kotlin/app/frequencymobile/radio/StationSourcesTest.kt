@@ -23,6 +23,7 @@ class StationSourcesTest {
         assertEquals(165, keys.size)
         val data = StationSources.parse(File(assets, "station-sources.json").readText(), keys)
         assertEquals(keys, data.stations.keys)
+        assertEquals(listOf("yGq7Edtl-ps", "gAZ1KuHHMrw"), data.stations["vi/fuck-marry-murder"])
     }
 
     @Test fun invalidUpdatesCannotReplaceDirectory() {

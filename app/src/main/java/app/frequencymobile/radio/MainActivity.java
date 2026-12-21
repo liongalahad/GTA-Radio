@@ -274,6 +274,12 @@ public final class MainActivity extends Activity {
     private void playFromSearch(Intent intent) {
         if (!android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(intent.getAction())) return;
         String query = intent.getStringExtra(android.app.SearchManager.QUERY);
+        catalog.discovery.localCatalogue().addListener(() -> {
+            if (!isDestroyed() && !isFinishing() && intent == getIntent()) playRestoredSearch(query);
+        }, this::runOnUiThread);
+    }
+
+    private void playRestoredSearch(String query) {
         Catalog.Station station = new RadioLibrary(this, catalog)
                 .stationForSearch(query == null ? "" : query, currentStation());
         if (station == null) Toast.makeText(this, R.string.no_matching_station, Toast.LENGTH_SHORT).show();
@@ -309,14 +315,6 @@ public final class MainActivity extends Activity {
             }
             if (controller != null) {
                 controller.addListener(playerListener);
-                controller.addListener(new Player.Listener() {
-                    @Override public void onPlayerError(PlaybackException error) {
-                        if (tuneStatus() != 0) return;
-                        String reason = error.getCause() instanceof HttpDataSource.InvalidResponseCodeException http
-                                ? "HTTP " + http.responseCode : error.getErrorCodeName();
-                        Toast.makeText(MainActivity.this, "YouTube audio: " + reason, Toast.LENGTH_LONG).show();
-                    }
-                });
                 if (pendingShuffle) {
                     shuffleStation();
                 } else if (pendingDirection != 0) {
@@ -456,6 +454,8 @@ public final class MainActivity extends Activity {
     private void showRadioSettings() {
         if (expanded == null || openDialog == null) return;
         openDialog.setOnDismissListener(ignored -> {
+            dismissControlHint();
+            dismissControlHint();
             openDialog = null;
             expanded = null;
             if (!isDestroyed() && !isFinishing() && !isChangingConfigurations()) showSettings(true);
@@ -651,6 +651,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderContent(int position) {
+        dismissControlHint();
         content.removeAllViews();
         visibleTiles.clear();
         visibleGameCards.clear();
@@ -1709,7 +1710,37 @@ public final class MainActivity extends Activity {
         PopupWindow popup = new PopupWindow(bubble, width, height, false);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(4));
+        android.view.ViewTreeObserver observer = anchor.getViewTreeObserver();
+        Rect visible = new Rect();
+        int[] current = new int[2];
+        android.view.ViewTreeObserver.OnPreDrawListener follow = () -> {
+            if (!anchor.isAttachedToWindow() || !anchor.isShown()) {
+                popup.dismiss();
+                return true;
+            }
+            boolean onScreen = anchor.getLocalVisibleRect(visible)
+                    && visible.contains(anchor.getWidth() / 2, anchor.getHeight() / 2);
+            anchor.getLocationOnScreen(current);
+            int y = above ? current[1] - height - gap : current[1] + anchor.getHeight() + gap;
+            boolean flip = above ? y < frame.top : y + height > frame.bottom;
+            if (onScreen && flip && (above ? current[1] + anchor.getHeight() + gap + height <= frame.bottom
+                    : current[1] - gap - height >= frame.top)) {
+                popup.dismiss();
+                if (anchor.isAttachedToWindow()) showControlHint(anchor, message);
+                return true;
+            }
+            popup.setTouchable(onScreen);
+            bubble.setVisibility(onScreen ? View.VISIBLE : View.INVISIBLE);
+            popup.update(left + current[0] - location[0], y, width, height);
+            return true;
+        };
+        View.OnAttachStateChangeListener attachment = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { popup.dismiss(); }
+        };
         popup.setOnDismissListener(() -> {
+            anchor.removeOnAttachStateChangeListener(attachment);
+            if (observer.isAlive()) observer.removeOnPreDrawListener(follow);
             if (controlHint == popup) {
                 controlHint = null;
                 hintAnchor = null;
@@ -1717,13 +1748,15 @@ public final class MainActivity extends Activity {
             }
         });
         try {
-            int verticalOffset = above ? -anchor.getHeight() - height - gap : gap;
-            popup.showAsDropDown(anchor, left - location[0], verticalOffset, Gravity.LEFT);
+            int y = above ? location[1] - height - gap : location[1] + anchor.getHeight() + gap;
+            popup.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT, left, y);
         } catch (WindowManager.BadTokenException ignored) {
             // The anchor can lose its window during a screen transition.
             return false;
         }
         if (!popup.isShowing()) return false;
+        anchor.addOnAttachStateChangeListener(attachment);
+        observer.addOnPreDrawListener(follow);
         controlHint = popup;
         hintAnchor = anchor;
         hintMessage = message;
@@ -1801,6 +1834,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showNowPlaying() {
+        dismissControlHint();
         if (openDialog != null || isFinishing() || currentStation() == null) return;
         Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
         expanded = new Controls(true);
@@ -1842,10 +1876,12 @@ public final class MainActivity extends Activity {
     }
 
     private void showSheet(View page) {
+        dismissControlHint();
         showSheet(page, null);
     }
 
     private void showSheet(View page, Runnable afterDismiss) {
+        dismissControlHint();
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout frame = vertical();

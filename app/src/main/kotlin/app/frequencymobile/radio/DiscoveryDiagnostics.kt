@@ -1,6 +1,7 @@
 package app.frequencymobile.radio
 
 import androidx.media3.datasource.HttpDataSource
+import com.metrolist.innertubex.InnerTubeHttpException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -16,6 +17,7 @@ internal fun failureDetail(stage: String, error: Exception): String {
     val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
     val detail = causes.firstNotNullOfOrNull {
         when (it) {
+            is InnerTubeHttpException -> "HTTP ${it.status.value}"
             is HttpDataSource.InvalidResponseCodeException -> "HTTP ${it.responseCode}"
             is UnknownHostException -> "DNS lookup failed"
             is SocketTimeoutException -> "Timed out"

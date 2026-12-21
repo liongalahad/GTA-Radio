@@ -118,7 +118,7 @@ final class RadioLibrary {
     private Catalog.Game game(String id) {
         if (!id.startsWith(GAME_PREFIX)) return null;
         String key = id.substring(GAME_PREFIX.length());
-        for (Catalog.Game game : catalog.availableGames()) if (game.id.equals(key)) return game;
+        for (Catalog.Game game : catalog.games) if (game.id.equals(key)) return game;
         return null;
     }
 

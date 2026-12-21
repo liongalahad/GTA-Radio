@@ -1,5 +1,7 @@
 package app.frequencymobile.radio
 
+import com.metrolist.innertubex.InnerTubeHttpException
+import io.ktor.http.HttpStatusCode
 import java.io.IOException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
@@ -60,5 +62,7 @@ class DiagnosticsAndUpdatesTest {
         }
         assertEquals("Search parsing · missing result page", failure.detail)
         assertEquals("Search · HTTP 403", failureDetail("Station check", TemporaryStationCheck("Search · HTTP 403")))
+        assertEquals("Search request · HTTP 400 (InnerTubeHttpException)",
+            failureDetail("Search request", InnerTubeHttpException("private request detail", HttpStatusCode.BadRequest)))
     }
 }

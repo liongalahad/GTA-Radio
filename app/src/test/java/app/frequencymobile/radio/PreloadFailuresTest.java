@@ -8,6 +8,15 @@ import org.junit.Test;
 public final class PreloadFailuresTest {
     private final PreloadFailures failures = new PreloadFailures();
 
+    @Test public void recoveredSessionReleasesFailedPreloadsOnce() {
+        failures.recordFailure("lcfr", "recording", 1);
+        failures.recordFailure("lcfr", "recording", 2);
+        assertTrue(failures.shouldSkip("lcfr", "recording", 3));
+        assertTrue(failures.resetAfterRecovery());
+        assertFalse(failures.shouldSkip("lcfr", "recording", 4));
+        assertFalse(failures.resetAfterRecovery());
+    }
+
     @Test public void skipsOnlyTheStationAndSourceThatFailedTwice() {
         assertFalse(failures.recordFailure("station", "video", 0));
         assertFalse(failures.shouldSkip("station", "video", 10_000));

@@ -6,9 +6,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RequestLocaleTest {
-    @Test fun stripsUnicodePreferencesAndPreservesCountry() {
-        assertEquals(YouTubeLocale(gl = "US", hl = "en-US"),
-            youtubeLocale(Locale.forLanguageTag("en-US-u-fw-mon-mu-celsius")))
+    @Test fun usesPlainEnglishAndPreservesCountry() {
+        val examples = mapOf("en-CA-u-ms-metric" to "CA", "en-NZ" to "NZ", "en-IE" to "IE",
+            "en-US-u-fw-mon-mu-celsius" to "US", "en" to "")
+        for ((tag, country) in examples) {
+            assertEquals(tag, YouTubeLocale(gl = country, hl = "en"),
+                youtubeLocale(Locale.forLanguageTag(tag)))
+        }
     }
 
     @Test fun preservesScriptAndCountry() {
@@ -17,7 +21,7 @@ class RequestLocaleTest {
     }
 
     @Test fun keepsOrdinaryAndRegionlessLocales() {
-        assertEquals(YouTubeLocale(gl = "CA", hl = "en-CA"), youtubeLocale(Locale.forLanguageTag("en-CA")))
+        assertEquals(YouTubeLocale(gl = "CA", hl = "fr-CA"), youtubeLocale(Locale.forLanguageTag("fr-CA")))
         assertEquals(YouTubeLocale(gl = "", hl = "it"), youtubeLocale(Locale.ITALIAN))
     }
 }
