@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -60,6 +61,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     private val checkedRecordings = ConcurrentHashMap<String, Map<String, RankedSource>>()
     private val json = Json { ignoreUnknownKeys = true }
     private val scanBackoff = ScanBackoff()
+    private val scanAdvice = ScanAdviceTracker<android.net.Network>()
     private var probeId: String? = null
     private var worker: Job? = null
     @Volatile var recoveredGeneration = 0
@@ -76,6 +78,11 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
     @Volatile private var issue: String? = null
     @Volatile private var resumeAfter = 0L
     @Volatile private var forceRefresh = false
+    private data class ScanPhase(val label: String, val since: Long)
+    @Volatile private var phase: ScanPhase? = null
+    private fun scanPhase(label: String) {
+        phase = ScanPhase(label, SystemClock.elapsedRealtime())
+    }
 
     private data class Priority(val game: String, val favourites: Set<String>)
     fun scanRequested() = requested
@@ -223,6 +230,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             issue = null
             publish()
             try {
+                scanPhase("Restoring catalogue")
                 restore()
                 if (connected()) {
                     if (repair) retryMissingSabr() else runCycle()
@@ -231,9 +239,11 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                youtube.scanNetworkDiagnostics.failure("Check worker ${networkError(error)}")
                 pause("Station checks paused. The app will retry while in use.")
             } finally {
+                phase = null
                 active = false
                 publish()
             }
@@ -351,6 +361,8 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                         rejectedIds = old.rejectedIds - candidate)))
                 }
                 directoryHits++
+                scanAdvice.observe(youtube.scanAdviceContext(), null)
+                publish()
                 true
             }
             log.record(id, if (ok) "SABR retry verified" else "SABR retry still unavailable")
@@ -369,6 +381,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 return
             }
             forceRefresh = false
+            scanPhase("Refreshing source directory")
             directory.refreshIfDue(now)
             commit { it.copy(cycle = now, directoryVersion = directory.current.version) }
         }
@@ -378,6 +391,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         while (true) {
             snapshot = saved
             val now = System.currentTimeMillis()
+            if (youtube.loading) scanPhase("Waiting for playback")
             while (youtube.loading) delay(200)
             val order = priority
             val station = master.asSequence().filter {
@@ -393,6 +407,8 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 finishOrWait(cycle, now)
                 break
             }
+            scanPhase("Checking ${station.id}")
+            val checkNetwork = youtube.scanAdviceContext()
             val result = checkLock(station.id).withLock {
                 val old = saved.records[station.id]
                 // A rejected upload can return in a later week.
@@ -411,6 +427,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 }
                 checked
             }
+            observeAdvice(checkNetwork, result)
             if (result.retryAfter != 0L) {
                 networkFailures++
                 if (result.primary != null) probeId = station.id
@@ -425,6 +442,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                 if (saved.records.values.count { it.checkedCycle == cycle } == master.size) {
                     commit { if (it.initialComplete) it else it.copy(initialComplete = true) }
                 }
+                scanPhase("Preparing scan recovery")
                 while (youtube.loading) delay(200)
                 val probe = master.firstOrNull { it.id == probeId }
                     ?: master.firstOrNull { saved.visibleSource(it.id) != null }
@@ -444,6 +462,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
                                     retryAfter = 0, attempts = 0, validatedAt = System.currentTimeMillis())))
                             }
                         }
+                        scanAdvice.observe(youtube.scanAdviceContext(), null)
                         networkFailures = 0
                         scanBackoff.recovered()
                         probeId = null
@@ -508,7 +527,9 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             val station = master.firstOrNull { it.id == id } ?: continue
             checkLock(id).withLock {
                 if (id !in saved.pendingRepairs) return@withLock
+                val checkNetwork = youtube.scanAdviceContext()
                 val result = attempt(station, saved.records[id], 0)
+                observeAdvice(checkNetwork, result)
                 commit { db ->
                     val retry = result.retryAfter > 0
                     val next = if (retry) result.copy(retryAfter = now + 3600_000L) else result
@@ -610,15 +631,21 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
 
     private suspend fun validate(station: MasterStation, candidate: RankedSource?,
         refresh: Boolean = false, videoId: String = requireNotNull(candidate).video.id): AudioCheck {
-        val stream = try {
+        val audio = try {
             youtube.directAudio(videoId, refresh)
         } catch (error: SourceUnavailable) {
-            return if (error.permanent) AudioCheck.Ineligible(error.message ?: "Source unavailable")
-                else AudioCheck.Retry("Audio extraction · ${error.message}")
+            val detail = error.message ?: "Source unavailable"
+            youtube.scanNetworkDiagnostics.failure("Check extraction ${networkError(error)}")
+            val reason = if (error.cause != null) "$detail · ${failureDetail("Audio extraction", error)}" else detail
+            return if (error.permanent) AudioCheck.Ineligible(reason)
+                else AudioCheck.Retry("Audio extraction · $reason")
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
+            youtube.scanNetworkDiagnostics.failure("Check extraction ${networkError(error)}")
             return AudioCheck.Retry(failureDetail("Audio extraction", error))
         }
-        val metadata = stream.mediaMetadata ?: return AudioCheck.Retry("Recording metadata unavailable")
+        val metadata = audio.stream.mediaMetadata ?: return AudioCheck.Retry("Recording metadata unavailable")
         val prior = candidate?.video
         val actual = VideoCandidate(videoId,
             metadata.title ?: prior?.title ?: return AudioCheck.Retry("Recording title unavailable"),
@@ -627,9 +654,12 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             prior?.description.orEmpty())
         val verified = matcher.score(station, actual) ?: return AudioCheck.Ineligible("Source identity or duration changed", confirmedMismatch = true)
         return try {
-            youtube.checkTransfer(stream)
+            youtube.checkTransfer(audio)
             AudioCheck.Verified(verified)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
+            youtube.scanNetworkDiagnostics.failure("Check transfer ${networkError(error)}")
             AudioCheck.Retry(failureDetail("Audio transfer", error))
         }
     }
@@ -717,15 +747,27 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
         addListener({ waiting.resume(runCatching { get() }.getOrDefault(false)) }, MoreExecutors.directExecutor())
     }
 
+    private fun observeAdvice(network: ScanAdviceContext<android.net.Network>?, result: StationRecord) {
+        val current = youtube.scanAdviceContext()
+        if (network != current) return
+        val before = scanAdvice.hint(current)
+        val failure = result.reason.takeUnless { result.status == SourceStatus.AVAILABLE && result.retryAfter == 0L }
+        scanAdvice.observe(current, failure)
+        if (scanAdvice.hint(current) != before) publish()
+    }
+
+    fun advice(): String? = scanAdvice.hint(youtube.scanAdviceContext())?.message
+
     fun progressText(): String? {
         val snapshot = saved
-        val progress = snapshot.scanProgress(requested) ?: return null
+        val progress = snapshot.scanProgress(requested) ?: return advice()?.takeIf { requested }
         val phase = when {
             issue != null -> "Scan paused"
             snapshot.initialComplete -> "Checking radios"
             else -> "Scanning for radios"
         }
-        return "$phase · ${progress.checked}/${master.size} checked · ${progress.available} available"
+        val summary = "$phase · ${progress.checked}/${master.size} checked · ${progress.available} available"
+        return advice()?.let { "$summary\n$it" } ?: summary
     }
 
     fun scanProgress(): RadioDiscovery.Progress? = saved.scanProgress(requested)?.let {
@@ -734,7 +776,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
 
     fun status(): String {
         val snapshot = saved
-        return when {
+        val summary = when {
             !requested -> "Scan YouTube to find the radio stations available on this device."
             issue != null -> issue.orEmpty()
             !snapshot.initialComplete -> "Verified stations will appear as they are found."
@@ -742,6 +784,7 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             snapshot.visibleStationIds().isNotEmpty() -> "${snapshot.visibleStationIds().size} of ${master.size} radios available"
             else -> "No compatible recordings found."
         }
+        return advice()?.let { "$summary\n$it" } ?: summary
     }
 
     fun report(compact: Boolean): String {
@@ -752,15 +795,26 @@ internal class StationDiscovery(context: Context, private val youtube: YouTubeCl
             appendLine("${Build.MANUFACTURER} ${Build.MODEL} · ${deviceLocale.toLanguageTag()}")
             appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.CODENAME}) · ${Build.ID}")
             append("API ${Build.VERSION.SDK_INT} · preview SDK ${Build.VERSION.PREVIEW_SDK_INT}")
+            append("\n${youtube.networkReport()}")
+            append("\nNetwork addressing: ${youtube.networkMode()}")
             val requestLocale = youtube.requestLocale
             append("\nYouTube request locale: hl=${requestLocale.hl} · gl=${requestLocale.gl.ifEmpty { "(none)" }}")
         }
-        if (!restored) return "$device\n${status()}".take(4000)
+        if (!restored) return buildString {
+            appendLine(device)
+            appendLine(status())
+            phase?.let { appendLine("Scan phase: ${it.label} · ${(SystemClock.elapsedRealtime() - it.since) / 1000}s") }
+            appendLine(youtube.scanNetworkDiagnostics.report())
+        }.take(4000)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         fun timestamp(value: Long) = if (value == 0L) "Pending" else formatter.format(Date(value))
         val header = buildString {
             appendLine(device)
             appendLine(status())
+            phase?.let { appendLine("Scan phase: ${it.label} · ${(SystemClock.elapsedRealtime() - it.since) / 1000}s") }
+            if (resumeAfter > System.currentTimeMillis()) appendLine("Retry after: ${((resumeAfter - System.currentTimeMillis()) / 1000).coerceAtLeast(0)}s")
+            appendLine("Directory refresh: ${directory.lastRefreshResult}")
+            appendLine(youtube.scanNetworkDiagnostics.report())
             appendLine("Session resets · playback ${youtube.resets - youtube.scanResets} · scan ${youtube.scanResets}")
             val retained = snapshot.records.values.count { it.retryAfter > 0 && it.primary != null }
             if (retained > 0) appendLine("$retained saved recordings awaiting verification")

@@ -13,8 +13,8 @@ android {
         applicationId 'app.frequencymobile.radio.youtubelivescan'
         minSdk 26
         targetSdk 35
-        versionCode 38
-        versionName '0.9.9 beta'
+        versionCode 46
+        versionName '0.9.10 beta'
         testInstrumentationRunner 'app.frequencymobile.radio.RadioSmokeTest'
     }
 
@@ -41,6 +41,7 @@ android {
 dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.6.1'
     implementation 'androidx.media3:media3-session:1.6.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.6.1'
     implementation 'com.github.MetrolistGroup.innertubex:innertubex:v0.13.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     testImplementation 'junit:junit:4.13.2'

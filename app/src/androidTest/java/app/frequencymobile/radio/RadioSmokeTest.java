@@ -168,7 +168,9 @@ public final class RadioSmokeTest extends Instrumentation {
                 verifyArtwork(station.getDescription().getIconUri(), station.getMediaId());
             }
         }
-        check(stationIds.equals(catalog.discovery.availableStationIds()), "Browse includes the available YouTube sources");
+        Set<String> expected = new HashSet<>(catalog.discovery.availableStationIds());
+        expected.removeIf(id -> catalog.excluded(catalog.station(id)));
+        check(stationIds.equals(expected), "Browse includes only playable, non-excluded stations");
         for (MediaBrowser.MediaItem station : children(tabs.get(1).getMediaId())) {
             check(stationIds.contains(RadioLibrary.stationId(station.getMediaId())), "Favourites contain only available sources");
         }

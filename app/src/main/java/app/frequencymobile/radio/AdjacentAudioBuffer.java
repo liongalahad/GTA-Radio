@@ -65,6 +65,7 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
     private PreloadMediaSource playing;
     private Probe probe;
     private boolean released;
+    private boolean speculationEnabled = true;
     final ExoPlayer player;
 
     AdjacentAudioBuffer(Context context, MediaSource.Factory mediaSources, PlaybackDiagnostics diagnostics,
@@ -100,7 +101,20 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
         if (retry) diagnostics.record("Preload", "Session recovered · retrying nearby stations");
     }
 
+    void setSpeculationEnabled(boolean enabled) {
+        if (speculationEnabled == enabled) return;
+        speculationEnabled = enabled;
+        if (!enabled) {
+            if (probe != null) finishProbe(probe.source, false);
+            refresh(Collections.emptyList());
+        }
+    }
+
     void refresh(List<Target> targets) {
+        if (!speculationEnabled && !targets.isEmpty()) {
+            refresh(Collections.emptyList());
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
         buffers.values().removeIf(buffer -> {
             boolean needed = targets.stream().anyMatch(target -> matches(buffer, target.item));
@@ -138,7 +152,7 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
 
     private void startProbe(MediaItem item, long positionMs, long waitUntil, SettableFuture<Boolean> result) {
         if (result.isDone()) return;
-        if (released || probe != null) {
+        if (released || !speculationEnabled || probe != null) {
             result.set(false);
             return;
         }

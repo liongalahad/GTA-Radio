@@ -7,6 +7,7 @@
     <string name="shuffle_hold_hint">Long-press Shuffle for options.</string>
     <string name="shuffle_favourites_hint">Long-press Shuffle and choose Favourites to shuffle your saved stations.</string>
     <string name="shuffle_disable_hints">Don’t remind me again</string>
+    <string name="shuffle_close">Close</string>
     <string name="shuffle_close_hint">Close tip</string>
     <string name="source_hold_hint">Long-press Play or a station to choose another source.</string>
 </resources>

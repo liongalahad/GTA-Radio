@@ -3,13 +3,14 @@ package app.frequencymobile.radio
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -29,6 +30,14 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +57,11 @@ import java.util.function.Function
 
 @UnstableApi
 class YouTubeRadioApplication : Application(), RadioDiscovery {
+    override fun onCreate() {
+        super.onCreate()
+        DataUsage.start()
+    }
+
     private val youtube by lazy { YouTubeClientConnection(getSystemService(ConnectivityManager::class.java)) }
     private val discovery by lazy { StationDiscovery(this, youtube) }
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,8 +83,11 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
         discovery.updatePriority(preferredGame, favourites)
     override fun setInUse(owner: Any, inUse: Boolean) = discovery.setInUse(owner, inUse)
     override fun recoveredGeneration() = discovery.recoveredGeneration
-    override fun playbackState(videoId: String?, playing: Boolean, loading: Boolean) =
+    override fun playbackState(videoId: String?, playing: Boolean, loading: Boolean) {
+        DataUsage.playback(playing)
         youtube.playbackState(videoId, playing, loading)
+    }
+    override fun resetPlaybackSession() { youtube.resetPending.set(true) }
     override fun warmStationUrls(videoIds: List<String>) {
         val targets = videoIds.distinct()
         if (targets == warmVideoIds) return
@@ -103,34 +120,66 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
         discovery.reassessSource(stationId, videoId, buffer)
     override fun playbackFormat(videoId: String) = youtube.playbackFormat(videoId)
     override fun discoveryStatus() = discovery.status()
+    override fun discoveryAdvice() = discovery.advice()
     override fun discoveryProgress() = discovery.progressText()
     override fun scanProgress() = discovery.scanProgress()
     override fun discoveryReport(compact: Boolean) = discovery.report(compact)
 
+    override fun ipv4RecoveryPossible() = youtube.ipv4RecoveryPossible()
+
     override fun mediaSourceFactory() = ProgressiveMediaSource.Factory(DataSource.Factory {
         val resolver = StationResolver()
         val stream = ResolvingDataSource(
-            RangedAudioDataSource(youtube.dataSources.createDataSource()), resolver,
+            RangedAudioDataSource(youtube.dataSource(resolver::usesIpv4, resolver::trafficLabel)), resolver,
         )
         object : DataSource by stream {
             override fun open(dataSpec: DataSpec): Long {
+                fun openRenewingCachedUrl(): Long {
+                    try {
+                        return stream.open(dataSpec)
+                    } catch (error: HttpDataSource.InvalidResponseCodeException) {
+                        if ((error.responseCode != 403 && error.responseCode != 410) || !resolver.forgetUrl()) {
+                            throw error
+                        }
+                        stream.close()
+                        resolver.markRetry()
+                        return stream.open(dataSpec)
+                    }
+                }
+                val startedOn = youtube.currentNetwork()
                 try {
-                    return stream.open(dataSpec)
-                } catch (error: HttpDataSource.InvalidResponseCodeException) {
-                    // A rejected cached URL can be renewed once without changing stations.
-                    if ((error.responseCode != 403 && error.responseCode != 410) || !resolver.forgetUrl()) {
+                    return openRenewingCachedUrl()
+                } catch (error: IOException) {
+                    resolver.markRetry()
+                    val changed = startedOn != youtube.currentNetwork() && resolver.foreground()
+                    if (!changed && !resolver.prepareIpv4Retry(error)) {
+                        resolver.forgetUrl()
                         throw error
                     }
+                    if (changed) PlaybackDiagnostics.shared.record("Network", "Network changed during tune · retrying")
                     stream.close()
-                    return stream.open(dataSpec)
+                    try {
+                        return openRenewingCachedUrl()
+                    } catch (retry: IOException) {
+                        resolver.markRetry()
+                        if (!changed) resolver.failedIpv4(retry)
+                        resolver.forgetUrl()
+                        throw retry
+                    }
                 }
             }
 
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 try {
-                    return stream.read(buffer, offset, length)
+                    return stream.read(buffer, offset, length).also { if (it > 0) resolver.confirmIpv4() }
                 } catch (error: HttpDataSource.InvalidResponseCodeException) {
+                    resolver.markRetry()
                     if (error.responseCode == 403 || error.responseCode == 410) resolver.forgetUrl()
+                    throw error
+                } catch (error: IOException) {
+                    resolver.markRetry()
+                    resolver.prepareIpv4Retry(error)
+                    resolver.forgetUrl()
                     throw error
                 }
             }
@@ -147,20 +196,78 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
 
     private inner class StationResolver : ResolvingDataSource.Resolver {
         private var audio: YouTubeClientConnection.AudioUrl? = null
+        private var retryNetwork: Network? = null
+        private var attemptedIpv4 = false
+        private var confirmedAudio = false
+        private var verification = false
+        private var video: String? = null
+        private var retry = false
+
+        fun markRetry() { retry = true }
+
+        fun trafficLabel(): TrafficLabel {
+            val label = TrafficLabel(
+                if (verification) TrafficKind.VERIFICATION
+                else if (youtube.isActiveVideo(video)) TrafficKind.PLAYBACK else TrafficKind.PRELOAD,
+                retry
+            )
+            // Count the reissued request, not all normal ranges after a successful retry.
+            retry = false
+            return label
+        }
 
         override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+            if (retryNetwork != null && retryNetwork != youtube.currentNetwork()) {
+                retryNetwork = null
+                attemptedIpv4 = false
+            }
             audio = null
+            confirmedAudio = false
             val uri = dataSpec.uri
             if (uri.scheme != "ytstation" || uri.host != "catalog" || uri.pathSegments.size != 2) {
                 throw IOException("Invalid station source.")
             }
             val videoId = uri.getQueryParameter("video")?.takeIf(VIDEO_ID::matches)
                 ?: throw IOException("This station has no validated source.")
-            val resolved = runBlocking { youtube.playbackUrl(videoId, uri.pathSegments.joinToString("/")) }
+            video = videoId
+            verification = uri.getQueryParameter("verification") == "1"
+            val resolved = runBlocking { youtube.playbackUrl(videoId, uri.pathSegments.joinToString("/"), retryNetwork) }
             audio = resolved
             val spec = youtube.resolved(dataSpec, resolved.stream)
             val plan = audioRangePlan(resolved.stream) ?: return spec
             return spec.buildUpon().setCustomData(plan).build()
+        }
+
+        fun foreground() = !verification && youtube.isActiveVideo(video)
+
+        fun usesIpv4(): Boolean = audio?.key?.ipv4 == true
+
+        // A read failure is retried by Media3 at the same byte position.
+        fun prepareIpv4Retry(error: IOException): Boolean {
+            val resolved = audio ?: run {
+                if (retryNetwork != null) failedIpv4(error)
+                return false
+            }
+            if (resolved.key.ipv4) {
+                failedIpv4(error)
+                return false
+            }
+            if (attemptedIpv4 || !youtube.canRetryIpv4(resolved.key.network, error)) return false
+            attemptedIpv4 = true
+            retryNetwork = resolved.key.network
+            return true
+        }
+
+        fun confirmIpv4() {
+            if (confirmedAudio) return
+            confirmedAudio = true
+            audio?.key?.takeIf { it.ipv4 }?.let { youtube.confirmIpv4(it.network) }
+        }
+
+        fun failedIpv4(error: IOException) {
+            val network = audio?.key?.takeIf { it.ipv4 }?.network ?: retryNetwork
+            retryNetwork = null
+            if (network != null) youtube.failedIpv4(network, error)
         }
 
         fun forgetUrl(): Boolean {
@@ -186,9 +293,98 @@ private fun audioRangePlan(stream: ExtractedStream): AudioRangePlan? {
 @UnstableApi
 internal class YouTubeClientConnection(private val connectivity: ConnectivityManager?) {
     val requestLocale = youtubeLocale(Locale.getDefault())
-    private inner class Session {
+    val scanNetworkDiagnostics = ScanNetworkDiagnostics()
+    fun networkReport() = networkSnapshot(connectivity)
+    private val ipv4Preference = Ipv4Preference<Network>()
+    private val ipv4Dns = Dns { host ->
+        val addresses = Dns.SYSTEM.lookup(host)
+        addresses.filterIsInstance<Inet4Address>().ifEmpty { addresses }
+    }
+
+    private fun useIpv4(network: Network?) = ipv4Preference.preferred(network)
+
+    private fun eligibleIpv4(network: Network?): Boolean {
+        val manager = connectivity ?: return false
+        if (network == null || manager.activeNetwork != network) return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            manager.getLinkProperties(network)?.routes?.let { routes ->
+                routes.any { it.isDefaultRoute && it.destination.address is Inet4Address } &&
+                    routes.any { it.isDefaultRoute && it.destination.address is Inet6Address }
+            } == true
+    }
+
+    fun currentNetwork() = connectivity?.activeNetwork
+
+    fun scanAdviceContext(): ScanAdviceContext<Network>? {
+        val manager = connectivity ?: return null
+        val network = manager.activeNetwork ?: return null
+        val caps = manager.getNetworkCapabilities(network) ?: return null
+        val links = manager.getLinkProperties(network)
+        val customPrivateDns = android.os.Build.VERSION.SDK_INT >= 28 && links?.privateDnsServerName != null
+        return ScanAdviceContext(network,
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI), customPrivateDns)
+    }
+
+    fun ipv4RecoveryPossible() = connectivity?.activeNetwork.let {
+        eligibleIpv4(it) && !useIpv4(it)
+    }
+
+    fun networkMode(): String {
+        val network = connectivity?.activeNetwork
+        if (useIpv4(network)) return "IPv4 preferred (verified)"
+        val caps = network?.let { connectivity?.getNetworkCapabilities(it) }
+        return when {
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "Automatic (VPN routing retained)"
+            eligibleIpv4(network) -> "Automatic (IPv4 retry eligible)"
+            else -> "Automatic (IPv4 retry not eligible)"
+        }
+    }
+
+    fun canRetryIpv4(network: Network?, error: Throwable): Boolean {
+        if (!networkTimeout(error) || !eligibleIpv4(network)) return false
+        scanNetworkDiagnostics.count("IPv4 retry")
+        log.record("Network", "Wi-Fi timeout · trying IPv4")
+        return true
+    }
+
+    fun confirmIpv4(network: Network?) {
+        if (network != null && !useIpv4(network) && eligibleIpv4(network) && ipv4Preference.confirm(network)) {
+            scanNetworkDiagnostics.count("IPv4 verified")
+            log.record("Network", "IPv4 succeeded · preferred on current Wi-Fi")
+        }
+    }
+
+    fun failedIpv4(network: Network?, error: Throwable) {
+        if (networkTimeout(error) && network != null && network == currentNetwork()) {
+            scanNetworkDiagnostics.failure("IPv4 timeout")
+            if (ipv4Preference.clear(network)) {
+                log.record("Network", "IPv4 timed out · restored automatic addressing")
+            } else {
+                log.record("Network", "IPv4 retry timed out · keeping automatic addressing")
+            }
+        }
+    }
+
+    private suspend fun <T> retryAddress(network: Network?, initiallyIpv4: Boolean,
+        confirm: Boolean = true, retryAllowed: () -> Boolean = { true },
+        action: suspend (Boolean) -> T): T =
+        retryIpv4Once(initiallyIpv4,
+            shouldRetry = { retryAllowed() && canRetryIpv4(network, it) },
+            succeeded = { if (confirm) confirmIpv4(network) },
+            failed = { failedIpv4(network, it) },
+            action = action)
+
+    private inner class Session(val ipv4: Boolean = false) {
         var users = 0
         val http = HttpClient(OkHttp) {
+            engine { config {
+                eventListenerFactory { scanNetworkDiagnostics.listener(TrafficLabel(TrafficKind.METADATA)) }
+                connectionPool(ConnectionPool())
+                if (ipv4) dns(ipv4Dns)
+            } }
             install(HttpTimeout) {
                 requestTimeoutMillis = 12_000
                 connectTimeoutMillis = 8_000
@@ -203,13 +399,21 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     private val sessionLock = Any()
     private var session = Session()
     private val gates = RecoveryGates()
+    val resetPending = java.util.concurrent.atomic.AtomicBoolean()
     @Volatile var scanResets = 0
         private set
     @Volatile var resets = 0
         private set
 
-    private suspend fun <T> withSession(action: suspend (Session) -> T): T {
-        val current = synchronized(sessionLock) { session.also { it.users++ } }
+    private suspend fun <T> withSession(ipv4: Boolean = useIpv4(connectivity?.activeNetwork), action: suspend (Session) -> T): T {
+        val current = synchronized(sessionLock) {
+            if (session.ipv4 != ipv4) {
+                val old = session
+                session = Session(ipv4)
+                if (old.users == 0) old.http.close()
+            }
+            session.also { it.users++ }
+        }
         try {
             return action(current)
         } finally {
@@ -219,6 +423,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     }
 
     @Volatile private var activeId: String? = null
+    fun isActiveVideo(id: String?) = id != null && activeId == id
     @Volatile var loading = false
         private set
     private var playing = false
@@ -242,22 +447,31 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     }
 
     private fun rotate(station: String, reason: String, id: String? = null,
-        incompatible: Boolean = false, expected: Session? = null): Boolean {
+        incompatible: Boolean = false, expected: Session? = null, full: Boolean = false): Boolean {
         val start = SystemClock.elapsedRealtime()
         val retired = synchronized(sessionLock) {
             if (expected != null && expected !== session) return true
             if (id != null && activeId != id) return false
             if (station == "Scan" && loading) return false
+            if (full) {
+                gates.playback = PlaybackRecovery()
+                val network = currentNetwork()
+                ipv4Preference.clear(network)
+                lastNetwork = network
+                mediaClients = MediaClients()
+            }
             val recovery = if (station == "Scan") gates.discovery else gates.playback
             val wait = recovery.remaining(start)
-            if (wait > 0) {
+            if (wait > 0 && reason != "network changed") {
                 log.record(station, "Refresh skipped · cooldown ${(wait + 999) / 1000}s")
                 return false
             }
-            if (id == null) recovery.reset(start)
-            else if (!recovery.failed(id, start, incompatible)) return false
+            if (!full && wait == 0L) {
+                if (id == null) recovery.reset(start)
+                else if (!recovery.failed(id, start, incompatible)) return false
+            }
             val old = session
-            session = Session()
+            session = Session(useIpv4(connectivity?.activeNetwork))
             cache.evictAll()
             pendingReason = null
             if (station == "Scan") scanResets++
@@ -271,9 +485,24 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
 
     fun refreshForScan() = rotate("Scan", "three failed checks")
 
-    suspend fun playbackUrl(id: String, station: String): AudioUrl {
-        if (activeId != id) return audioUrl(id) // background preload
+    suspend fun playbackUrl(id: String, station: String, forceNetwork: Network? = null): AudioUrl {
+        if (activeId == id && currentNetwork() == null) {
+            log.record(station, "Waiting for network")
+            withTimeoutOrNull(5_000L) {
+                while (activeId == id && currentNetwork() == null) delay(250)
+            }
+            if (currentNetwork() == null) throw java.net.UnknownHostException("Offline")
+        }
+        if (activeId == id && resetPending.getAndSet(false)) {
+            rotate(station, "multiple stations failed · full playback reset", full = true)
+        }
         val network = connectivity?.activeNetwork
+        if (forceNetwork != null && forceNetwork == network && eligibleIpv4(network)) {
+            return withTimeoutOrNull(8_000L) {
+                resolveAudio(CacheKey(id, network, true), true, 20_000, activeId == id)
+            } ?: throw SocketTimeoutException("IPv4 station lookup timed out")
+        }
+        if (activeId != id) return audioUrl(id) // background preload
         val reason = synchronized(sessionLock) {
             val changed = network != null && lastNetwork != null && network != lastNetwork
             if (network != null) lastNetwork = network
@@ -284,16 +513,19 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         val refreshed = reason != null && rotate(station, reason)
         val original = synchronized(sessionLock) { session }
         val start = SystemClock.elapsedRealtime()
-        return withTimeoutOrNull(8_000L) {
+        return retryAddress(network, useIpv4(network), confirm = false, retryAllowed = { activeId == id }) { ipv4 ->
+            suspend fun lookup(fresh: Boolean) = withTimeoutOrNull(8_000L) {
+                resolveAudio(CacheKey(id, network, ipv4), fresh, 20_000, true)
+            } ?: throw SocketTimeoutException("Station lookup timed out")
             try {
-                foregroundUrl(id, false).also { synchronized(sessionLock) { gates.playback.success(id) } }
+                lookup(false).also { synchronized(sessionLock) { gates.playback.success(id) } }
             } catch (error: SourceUnavailable) {
-                if (!error.reconnectable || activeId != id) throw error
+                if (!error.reconnectable || activeId != id || (ipv4 && !useIpv4(network))) throw error
                 if (!refreshed && !rotate(station, error.message.orEmpty(), id, error.incompatible, original)) throw error
                 if (activeId != id) throw error
                 log.record(station, "Retrying original recording")
                 try {
-                    foregroundUrl(id, true).also {
+                    lookup(true).also {
                         log.record(station, "Stream resolved after refresh · ${SystemClock.elapsedRealtime() - start} ms")
                     }
                 } catch (e: IOException) {
@@ -301,52 +533,81 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
                     throw e
                 }
             }
-        } ?: throw java.net.SocketTimeoutException("Station lookup timed out")
+        }
     }
 
     private val cache = LruCache<CacheKey, CachedStream>(24)
     private val requests = mutableMapOf<Pair<CacheKey, Boolean>, Request>()
-    private suspend fun foregroundUrl(id: String, refresh: Boolean) =
-        resolveAudio(CacheKey(id, connectivity?.activeNetwork), refresh, 20_000, true)
-    val dataSources = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(8_000)
+    @Volatile private var mediaClients = MediaClients()
+    private inner class MediaClients {
+        val defaultMedia = OkHttpClient.Builder()
+            .eventListenerFactory { call ->
+                scanNetworkDiagnostics.listener(call.request().tag(TrafficLabel::class.java))
+            }
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+        val ipv4Media by lazy {
+            defaultMedia.newBuilder().connectionPool(ConnectionPool()).dns(ipv4Dns).build()
+        }
+    }
+
+    fun dataSource(ipv4: () -> Boolean, label: () -> TrafficLabel): HttpDataSource =
+        OkHttpDataSource.Factory(Call.Factory { request ->
+            val tagged = request.newBuilder().tag(TrafficLabel::class.java, label()).build()
+            (if (ipv4()) mediaClients.ipv4Media else mediaClients.defaultMedia).newCall(tagged)
+        }).createDataSource()
 
     private data class CachedStream(val stream: ExtractedStream, val cachedAt: Long)
-    internal data class CacheKey(val videoId: String, val network: Network?)
+    internal data class CacheKey(val videoId: String, val network: Network?, val ipv4: Boolean)
+    private fun key(id: String, network: Network? = connectivity?.activeNetwork) = CacheKey(id, network, useIpv4(network))
     internal data class AudioUrl(val key: CacheKey, val stream: ExtractedStream, val fromCache: Boolean)
     private class Request(val mutex: Mutex = Mutex(), var users: Int = 0)
 
-    suspend fun search(query: String): List<VideoCandidate> = withSession { current -> withTimeoutOrNull(18_000) {
-        val response = try {
-            current.tube.search(YouTubeClient.WEB, query = query, setLogin = false)
+    suspend fun search(query: String): List<VideoCandidate> {
+        val network = connectivity?.activeNetwork
+        return try {
+            retryAddress(network, useIpv4(network)) { ipv4 ->
+                withSession(ipv4) { current ->
+                    withTimeoutOrNull(18_000L) {
+                        val response = current.tube.search(YouTubeClient.WEB, query = query, setLogin = false)
+                        if (response.status.value != 200) throw TemporaryStationCheck("Search · HTTP ${response.status.value}")
+                        searchCandidates(response.body<JsonObject>()).also {
+                            scanNetworkDiagnostics.count(if (it.isEmpty()) "Check search empty" else "Check search results")
+                        }
+                    } ?: throw SocketTimeoutException("Search timed out")
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
+            scanNetworkDiagnostics.failure("Check search ${networkError(error)}")
             throw TemporaryStationCheck(failureDetail("Search request", error))
         }
-        if (response.status.value != 200) throw TemporaryStationCheck("Search · HTTP ${response.status.value}")
-        try {
-            searchCandidates(response.body<JsonObject>())
-        } catch (error: Exception) {
-            throw TemporaryStationCheck(failureDetail("Search parsing", error))
-        }
-    } ?: throw TemporaryStationCheck("Search · timed out after 18 s") }
+    }
 
     suspend fun warmAudio(id: String) {
         val network = connectivity?.activeNetwork ?: return
-        resolveAudio(CacheKey(id, network), refresh = false, marginMs = 55_000)
+        resolveAudio(key(id, network), refresh = false, marginMs = 55_000)
     }
 
     suspend fun audioUrl(id: String, refresh: Boolean = false): AudioUrl =
-        resolveAudio(CacheKey(id, connectivity?.activeNetwork), refresh, marginMs = 20_000)
+        resolveAudio(key(id), refresh, marginMs = 20_000)
 
-    suspend fun directAudio(id: String, refresh: Boolean = false): ExtractedStream =
-        audioUrl(id, refresh).stream
+    suspend fun directAudio(id: String, refresh: Boolean = false): AudioUrl {
+        val network = connectivity?.activeNetwork
+        return retryAddress(network, useIpv4(network), confirm = false) { ipv4 ->
+            resolveAudio(CacheKey(id, network, ipv4), refresh, 20_000).also {
+                scanNetworkDiagnostics.count(if (it.fromCache) "Check cached audio" else "Check audio resolved")
+            }
+        }
+    }
 
     fun confirmedGeneration(id: String): Int = synchronized(sessionLock) {
         // A reset clears this cache. A pre-buffered recording alone cannot confirm a new session.
-        if (cache.get(CacheKey(id, connectivity?.activeNetwork)) != null) resets else 0
+        if (cache.get(key(id)) != null) resets else 0
     }
 
     fun playbackFormat(id: String): String? {
-        val stream = cache.get(CacheKey(id, connectivity?.activeNetwork))?.stream ?: return null
+        val stream = cache.get(key(id))?.stream ?: return null
         val rate = stream.bitrate?.let { " · ${it / 1000} kbps" }.orEmpty()
         val ranges = audioRangePlan(stream)?.let { "${it.chunkSize / 1024} KiB ranges requested" } ?: "standard HTTP"
         return "${stream.videoId} · ${stream.clientName} · itag ${stream.itag}$rate · $ranges"
@@ -375,7 +636,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         try {
             return request.mutex.withLock {
                 if (!refresh) cached(key, marginMs)?.let { return@withLock AudioUrl(key, it, fromCache = true) }
-                withSession { current ->
+                withSession(key.ipv4) { current ->
                     val stream = extractAudio(key.videoId, current)
                     synchronized(sessionLock) {
                         if (current === session && connectivity?.activeNetwork == key.network) {
@@ -402,7 +663,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
             val restricted = error.reason in setOf(StreamResolveException.Reason.UNAVAILABLE,
                 StreamResolveException.Reason.AGE_RESTRICTED)
             throw SourceUnavailable("Audio resolution failed (${error.reason.name}).", restricted,
-                error.reason.name in setOf("UNAVAILABLE", "NETWORK"))
+                error.reason.name in setOf("UNAVAILABLE", "NETWORK")).apply { initCause(error) }
         }
         if (stream.sabrBootstrap != null || stream.mimeType?.substringBefore(';') != "audio/mp4") {
             val reason = if (stream.sabrBootstrap != null) "No direct stream (SABR)" else "Unexpected audio type (non-MP4)"
@@ -416,8 +677,18 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         return stream
     }
 
-    fun checkTransfer(stream: ExtractedStream) {
-        val data = dataSources.createDataSource()
+    suspend fun checkTransfer(audio: AudioUrl) {
+        retryAddress(audio.key.network, audio.key.ipv4) { ipv4 ->
+            val candidate = if (ipv4 == audio.key.ipv4) audio
+                else resolveAudio(audio.key.copy(ipv4 = ipv4), true, 20_000)
+            readFirstByte(candidate, ipv4 != audio.key.ipv4)
+            scanNetworkDiagnostics.count("Check audio byte OK")
+        }
+    }
+
+    private fun readFirstByte(audio: AudioUrl, retry: Boolean) {
+        val stream = audio.stream
+        val data = dataSource({ audio.key.ipv4 }, { TrafficLabel(TrafficKind.VERIFICATION, retry) })
         val request = DataSpec.Builder().setUri(stream.audioUrl).setLength(1).build()
         try {
             data.open(resolved(request, stream))

@@ -54,6 +54,7 @@ final class Catalog {
     }
 
     private static Catalog instance;
+    private final android.content.SharedPreferences preferences;
     final List<Game> games = new ArrayList<>();
     final List<Station> stations = new ArrayList<>();
     final RadioDiscovery discovery;
@@ -65,6 +66,7 @@ final class Catalog {
     }
 
     private Catalog(Context context) {
+        preferences = context.getSharedPreferences(RadioService.PREFS, Context.MODE_PRIVATE);
         discovery = (RadioDiscovery) context.getApplicationContext();
         try (var input = context.getAssets().open("catalog.json");
              var buffer = new java.io.ByteArrayOutputStream()) {
@@ -93,8 +95,16 @@ final class Catalog {
         return byId.get(id);
     }
 
+    boolean gameExcluded(Game game) {
+        return StationExclusions.contains(preferences, game.id + "/");
+    }
+
+    boolean excluded(Station station) {
+        return station != null && StationExclusions.contains(preferences, station.id);
+    }
+
     boolean available(Station station) {
-        return station != null && discovery.source(station.id) != null;
+        return station != null && !excluded(station) && discovery.source(station.id) != null;
     }
 
     Station preferredStation(String id) {
@@ -111,6 +121,12 @@ final class Catalog {
     }
 
     List<Station> availableStations(List<Station> group) {
+        List<Station> stations = visibleStations(group);
+        stations.removeIf(this::excluded);
+        return stations;
+    }
+
+    List<Station> visibleStations(List<Station> group) {
         var available = discovery.availableStationIds();
         return group.stream().filter(station -> available.contains(station.id))
                 .collect(java.util.stream.Collectors.toList());

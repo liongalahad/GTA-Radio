@@ -33,18 +33,29 @@ internal class SourceDirectory(app: Context, private val expected: Set<String>) 
     }?.takeIf { it.version > bundled.version } ?: bundled
         private set
 
+    @Volatile var lastRefreshResult = "Not attempted this session"
+        private set
+
     fun refreshIfDue(now: Long) {
         val next = prefs.getLong("next", 0)
-        if (next - now in 1..WEEK_MS) return
+        if (next - now in 1..WEEK_MS) {
+            lastRefreshResult = "Using saved directory (refresh not due)"
+            return
+        }
         val branch = "main"
         val url = "https://raw.githubusercontent.com/liongalahad/GTA-Radio/$branch/app/src/main/assets/station-sources.json"
+        lastRefreshResult = "Checking"
         try {
             val connection = URL(url).openConnection() as HttpURLConnection
             val text = try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 3000
                 connection.readTimeout = 4000
-                check(connection.responseCode == 200)
+                val code = connection.responseCode
+                if (code != 200) {
+                    lastRefreshResult = "HTTP $code · retained saved directory"
+                    throw java.io.IOException("Directory HTTP error")
+                }
                 connection.inputStream.bufferedReader().use { reader ->
                     val buffer = CharArray(4096)
                     buildString {
@@ -66,9 +77,11 @@ internal class SourceDirectory(app: Context, private val expected: Set<String>) 
                 edit.putString("data", text)
             }
             edit.apply()
+            lastRefreshResult = "HTTP 200 · directory v${current.version}"
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (!lastRefreshResult.startsWith("HTTP ")) lastRefreshResult = "${networkError(error)} · retained saved directory"
             // Keep the last usable directory. Delay another GitHub attempt for an hour.
             prefs.edit().putLong("next", now + 3_600_000L).apply()
         }

@@ -8,6 +8,7 @@ import java.util.function.Function;
 
 public interface RadioDiscovery {
     MediaSource.Factory mediaSourceFactory();
+    default boolean ipv4RecoveryPossible() { return false; }
     record Source(String videoId, long durationMs) {}
     record Recording(String videoId, long durationMs, String title) {}
     record Progress(int checked, int total, boolean paused) {}
@@ -19,6 +20,7 @@ public interface RadioDiscovery {
     void updatePriority(String preferredGame, Set<String> favourites);
     void setInUse(Object owner, boolean inUse);
     int recoveredGeneration();
+    void resetPlaybackSession();
     void playbackState(String videoId, boolean playing, boolean loading);
     void warmStationUrls(List<String> videoIds);
     void reassessSource(String stationId, String videoId, Function<Source, ListenableFuture<Boolean>> buffer);
@@ -31,6 +33,7 @@ public interface RadioDiscovery {
     void recordPlayback(String stationId, String videoId);
     String playbackFormat(String videoId);
     String discoveryStatus();
+    default String discoveryAdvice() { return null; }
     String discoveryProgress();
     Progress scanProgress();
     String discoveryReport(boolean compact);

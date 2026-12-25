@@ -12,6 +12,8 @@ With **Android Auto**, you can tune in from your car’s display and bring the G
 
 - **Browse by game.** Find familiar stations or spin the shuffle dial to hear something new.
 - **Make it your radio.** Save favourites, choose from Classic radio, Modern, and Synthpop player styles, and pick your tuning sound.
+- **Skip stations or entire games.** Long-press to exclude them from playback and Favourites. Tap a grey icon to restore it. Restoring a game preserves individual exclusions.
+- **Control data use.** Choose High, Balanced or Low separately for Wi-Fi and mobile data in Settings.
 - **Take it for a drive.** Keep listening in the background or use Android Auto to browse games and favourites from the car display.
 
 ## Start listening
@@ -49,7 +51,7 @@ At the start of a scan, the app checks for a newer list if the last successful c
 
 ## Get the app
 
-Download the signed universal APK from [GTA Radio 0.9.9 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.9-beta).
+Download the signed universal APK from [GTA Radio 0.9.10 beta](https://github.com/liongalahad/GTA-Radio/releases/tag/v0.9.10-beta).
 
 To build the app from source, open the project in Android Studio with JDK 21 and Android SDK Platform 37, then run the `app` configuration.
 
@@ -67,3 +69,7 @@ Tuning sounds include edited excerpts of [Radio Static Loop by Mildly Useless](h
 Bundled licence notices cover [InnerTubeX](licenses/InnerTubeX-GPL-3.0.txt), [QuackJS](licenses/QuackJS-GPL-3.0.txt), and [DotGothic16 by Fontworks Inc.](app/src/main/assets/font/DotGothic16-LICENSE.txt). These notices apply to their respective components.
 
 </details>
+
+### Network troubleshooting
+
+If scanning repeatedly fails while using a VPN, try temporarily disabling custom DNS in that VPN or disconnecting the VPN and retrying. Some VPN/custom DNS combinations can return incompatible YouTube stream responses even when DNS lookups succeed. The app may suggest this after repeated matching failures; it never changes the device's DNS or VPN settings. If you use an Android Private DNS provider and name resolution fails, try Automatic. Restore your preferred configuration after testing.

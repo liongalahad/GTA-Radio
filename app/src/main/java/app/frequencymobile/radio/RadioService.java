@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.net.Uri;
+import android.net.ConnectivityManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -72,7 +73,7 @@ public final class RadioService extends MediaLibraryService {
     static final SessionCommand PLAY_RECORDING = new SessionCommand("radio.play_recording", Bundle.EMPTY);
     private static final SessionCommand FAVOURITE = new SessionCommand("radio.toggle_favourite", Bundle.EMPTY);
     private static final int TUNING_FADE_MS = 120;
-    private static final long STATION_TIMEOUT_MS = 8_000;
+    private static final long STATION_TIMEOUT_MS = 17_000;
     private static final long PRELOAD_MIN_BUFFER_MS = 8_000;
     private static final int MAX_FAILED_RECORDINGS = 4;
 
@@ -96,6 +97,20 @@ public final class RadioService extends MediaLibraryService {
     private boolean handoffScheduled;
     private boolean stationChangedWhilePaused;
     private boolean bufferRefreshScheduled;
+    private long lastTuneAt = SystemClock.elapsedRealtime();
+    private PreloadPolicy.Mode lastPreloadMode;
+
+    private PreloadPolicy.Profile dataProfile(boolean metered) {
+        return PreloadPolicy.Profile.selected(metered,
+                preferences.getString(PreloadPolicy.Profile.key(metered), null));
+    }
+
+    private PreloadPolicy.Profile dataProfile() { return dataProfile(meteredNetwork()); }
+
+    private boolean meteredNetwork() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        return manager == null || manager.isActiveNetworkMetered();
+    }
     private long tuneStartedAt;
     private long requestStartedAt;
     private String pausedStation;
@@ -120,6 +135,43 @@ public final class RadioService extends MediaLibraryService {
             engine.setMediaItem(makeItem(saved));
         }
     }
+    private final StationFailures stationFailures = new StationFailures();
+    private static final String LAST_FAILURE = "last_playback_failure";
+
+    private void saveFailure(String message) {
+        playbackDiagnostics.record(currentStationId(), message);
+        String report = java.time.LocalDate.now() + " · " + playbackDiagnostics.report(
+                currentStationId(), engine.getTotalBufferedDuration()) + "\n"
+                + ScanNetworkDiagnosticsKt.networkSnapshot(getSystemService(ConnectivityManager.class));
+        preferences.edit().putString(LAST_FAILURE, report).apply();
+    }
+
+    private boolean retryAfterStationFailures() {
+        Catalog.Station station = current();
+        String video = activeVideoId();
+        if (station == null || video == null || !engine.getPlayWhenReady() || engine.isPlaying()) return false;
+        RadioDiscovery.Source source = catalog.discovery.checkedSource(station.id, video);
+        if (source == null || !stationFailures.needsReset(station.id, SystemClock.elapsedRealtime())) return false;
+        long position = engine.getCurrentPosition();
+        cancelRecordingRecovery();
+        handler.removeCallbacks(stationTimeout);
+        catalog.discovery.warmStationUrls(Collections.emptyList());
+        adjacentAudio.setSpeculationEnabled(false);
+        adjacentAudio.retryAfterRecovery();
+        saveFailure("Two stations failed · resetting playback and retrying");
+        int generation = selectionGeneration;
+        // Let Media3 finish delivering the error before replacing the failed item.
+        handler.post(() -> {
+            if (destroyed || generation != selectionGeneration || !engine.getPlayWhenReady()
+                    || engine.isPlaying() || current() != station) return;
+            catalog.discovery.resetPlaybackSession();
+            setTuneStatus(TUNE_CHANGING_SOURCE);
+            playStation(station, source, false, position);
+            if (stationSearch != null) scheduleStationTimeout(stationTimeoutMs());
+        });
+        return true;
+    }
+
     private final Runnable recoveryDeadline = this::expireRecovery;
     private void expireRecovery() {
         if (engine.isPlaying() || !engine.getPlayWhenReady()
@@ -127,7 +179,8 @@ public final class RadioService extends MediaLibraryService {
             endRequest();
             return;
         }
-        playbackDiagnostics.record(currentStationId(), "Recovery time limit reached · tap play to retry");
+        if (retryAfterStationFailures()) return;
+        playbackDiagnostics.record(currentStationId(), "Recovery time limit reached");
         cancelRecordingRecovery();
         finishStationSearch(TUNE_EXHAUSTED);
         stopTuning();
@@ -138,7 +191,7 @@ public final class RadioService extends MediaLibraryService {
     private void beginRequest() {
         if (requestStartedAt != 0) return;
         requestStartedAt = SystemClock.elapsedRealtime();
-        handler.postDelayed(recoveryDeadline, 18000);
+        handler.postDelayed(recoveryDeadline, catalog.discovery.ipv4RecoveryPossible() ? 40000 : 18000);
     }
 
     private void endRequest() {
@@ -163,7 +216,32 @@ public final class RadioService extends MediaLibraryService {
     private final Set<MediaSession.ControllerInfo> carControllers = new HashSet<>();
     private final Map<String, List<String>> browseSizes = new HashMap<>();
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (prefs, key) -> {
-        if (FAVOURITES_KEY.equals(key)) {
+        if (StationExclusions.KEY.equals(key)) {
+            shuffleQueue.clear();
+            Catalog.Station station = current();
+            if (catalog.excluded(station)) {
+                boolean resume = engine.getPlayWhenReady() && engine.getPlaybackState() != Player.STATE_IDLE;
+                cancelRecordingRecovery();
+                finishStationSearch(0, null);
+                stopTuning();
+                Catalog.Station next = adjacent(station, 1);
+                if (next == null) {
+                    engine.pause();
+                    engine.stop();
+                    engine.clearMediaItems();
+                } else if (resume) {
+                    tune(next);
+                } else {
+                    engine.pause();
+                    moveToStation(next);
+                }
+            }
+            catalogChanged();
+            if (engine.isPlaying()) {
+                handler.removeCallbacks(refreshAudio);
+                refreshAudioBuffers();
+            }
+        } else if (FAVOURITES_KEY.equals(key)) {
             notifyBrowseSize(RadioLibrary.FAVOURITES);
             catalog.discovery.updatePriority(preferences.getString("game", Catalog.DEFAULT_GAME), favourites());
             updateCarButtons();
@@ -172,6 +250,10 @@ public final class RadioService extends MediaLibraryService {
             shuffleQueue.clear();
             updateCarButtons();
             if (engine.isPlaying()) updatePreloads();
+        } else if (PreloadPolicy.WIFI_KEY.equals(key) || PreloadPolicy.METERED_KEY.equals(key)) {
+            adjacentAudio.setSpeculationEnabled(dataProfile() != PreloadPolicy.Profile.LOW);
+            lastPreloadMode = null;
+            updatePreloads();
         } else if (TuningEffect.KEY.equals(key) && TuningEffect.selected(prefs) == TuningEffect.OFF) {
             stopTuning();
         }
@@ -187,11 +269,12 @@ public final class RadioService extends MediaLibraryService {
         preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!ShuffleScope.hasFavourites(preferences)) {
             SharedPreferences.Editor editor = preferences.edit();
-            clearFavouriteModes(preferences, editor);
+            ShuffleScope.clearFavouriteModes(preferences, editor);
             editor.apply();
         }
         adjacentAudio = new AdjacentAudioBuffer(this, catalog.discovery.mediaSourceFactory(), playbackDiagnostics,
                 this::reassessSource);
+        adjacentAudio.setSpeculationEnabled(dataProfile() != PreloadPolicy.Profile.LOW);
         engine = adjacentAudio.player;
         engine.addAnalyticsListener(new AnalyticsListener() {
             @Override public void onLoadError(EventTime event, LoadEventInfo info, MediaLoadData data,
@@ -238,12 +321,14 @@ public final class RadioService extends MediaLibraryService {
                             engine.isPlaying(), busy);
                     if (!engine.getPlayWhenReady() && engine.getPlaybackState() == Player.STATE_IDLE
                             && recordingRecovery == null) endRequest();
-                    if (engine.isPlaying() || !inUse
+                    if (engine.isPlaying() || !inUse || (dataProfile() != PreloadPolicy.Profile.HIGH && busy)
                             || engine.getPlaybackState() == Player.STATE_ENDED
                             || engine.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                         updatePreloads();
                     }
                     if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && engine.isPlaying()) {
+                        stationFailures.playing();
+                        if (tuneStartedAt != 0) lastTuneAt = SystemClock.elapsedRealtime();
                         if (tuneStatus == TUNE_CHANGING_SOURCE) setTuneStatus(0);
                         if (requestStartedAt != 0) {
                             playbackDiagnostics.record(currentStationId(), "Playing · total "
@@ -280,8 +365,10 @@ public final class RadioService extends MediaLibraryService {
 
         String previous = preferences.getString(STATION_ID, Catalog.DEFAULT_STATION);
         Catalog.Station start = catalog.preferredStation(previous);
-        if (start == null) start = catalog.station(Catalog.DEFAULT_STATION);
-        engine.setMediaItem(makeItem(start));
+        if (start == null && !catalog.excluded(catalog.station(Catalog.DEFAULT_STATION))) {
+            start = catalog.station(Catalog.DEFAULT_STATION);
+        }
+        if (start != null) engine.setMediaItem(makeItem(start));
 
         PendingIntent activity = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -301,18 +388,15 @@ public final class RadioService extends MediaLibraryService {
     }
 
     static void toggleFavourite(SharedPreferences preferences, String stationId) {
+        if (StationExclusions.contains(preferences, stationId)) return;
         Set<String> updated = new HashSet<>(preferences.getStringSet(FAVOURITES_KEY, Collections.emptySet()));
         boolean startedEmpty = updated.isEmpty();
         if (!updated.remove(stationId)) updated.add(stationId);
         SharedPreferences.Editor editor = preferences.edit().putStringSet(FAVOURITES_KEY, updated);
-        if (startedEmpty || updated.isEmpty()) clearFavouriteModes(preferences, editor);
+        if (startedEmpty || updated.isEmpty()) ShuffleScope.clearFavouriteModes(preferences, editor);
         editor.apply();
     }
 
-    private static void clearFavouriteModes(SharedPreferences preferences, SharedPreferences.Editor editor) {
-        if (ShuffleScope.stored(preferences) == ShuffleScope.FAVOURITES) editor.remove(ShuffleScope.KEY);
-        editor.remove(FAVOURITES_PLAYBACK);
-    }
 
     private void updateCarButtons() {
         List<CommandButton> buttons = carButtons(current());
@@ -324,13 +408,13 @@ public final class RadioService extends MediaLibraryService {
     private void catalogChanged() {
         restoreSelectionIfReady();
         Catalog.Station existing = current();
-        if (!catalog.available(existing) && !engine.isPlaying()) {
+        if ((!catalog.available(existing) || engine.getCurrentMediaItem() == null) && !engine.isPlaying()) {
             if (stationSearch != null) {
                 scheduleStationTimeout(0);
             } else {
                 Catalog.Station fallback = favouritesPlayback() ? adjacent(existing, 1)
                         : catalog.preferredStation(preferences.getString(STATION_ID, Catalog.DEFAULT_STATION));
-                if (fallback != null && fallback != existing) {
+                if (fallback != null && (fallback != existing || engine.getCurrentMediaItem() == null)) {
                     engine.pause();
                     moveToStation(fallback);
                 }
@@ -351,6 +435,10 @@ public final class RadioService extends MediaLibraryService {
             adjacentAudio.retryAfterRecovery();
         }
         if (!engine.isPlaying()) {
+            if (lastPreloadMode != PreloadPolicy.Mode.SUSPENDED) {
+                lastPreloadMode = PreloadPolicy.Mode.SUSPENDED;
+                playbackDiagnostics.record("Preload", "Suspended · not playing");
+            }
             catalog.discovery.warmStationUrls(Collections.emptyList());
             handler.removeCallbacks(refreshAudio);
             bufferRefreshScheduled = false;
@@ -382,7 +470,33 @@ public final class RadioService extends MediaLibraryService {
             RadioDiscovery.Source source = catalog.discovery.source(target.id);
             if (source != null) videoIds.add(source.videoId());
         }
-        catalog.discovery.warmStationUrls(videoIds);
+        boolean metered = meteredNetwork();
+        PreloadPolicy.Profile profile = dataProfile(metered);
+        adjacentAudio.setSpeculationEnabled(profile != PreloadPolicy.Profile.LOW);
+        PreloadPolicy.Mode mode = PreloadPolicy.mode(profile, engine.isPlaying(),
+                engine.getTotalBufferedDuration() >= PRELOAD_MIN_BUFFER_MS,
+                SystemClock.elapsedRealtime() - lastTuneAt);
+        if (mode != lastPreloadMode) {
+            lastPreloadMode = mode;
+            playbackDiagnostics.record("Preload", (metered ? "Metered" : "Unmetered") + " · " + profile + " · " + mode);
+        }
+        // Preserve existing unmetered behaviour even while the main player builds its buffer.
+        if (mode != PreloadPolicy.Mode.SUSPENDED) {
+            catalog.discovery.warmStationUrls(videoIds);
+        } else {
+            catalog.discovery.warmStationUrls(Collections.emptyList());
+        }
+        if (mode == PreloadPolicy.Mode.FULL) return audioTargets;
+        audioTargets.clear();
+        if (mode == PreloadPolicy.Mode.ACTIVE || mode == PreloadPolicy.Mode.NEXT_ONLY) {
+            audioTargets.add(next);
+            if (mode == PreloadPolicy.Mode.ACTIVE) {
+                audioTargets.add(previous);
+                if (!shuffleQueue.upcoming().isEmpty()) audioTargets.add(shuffleQueue.upcoming().get(0));
+            }
+        }
+        audioTargets.remove(station);
+        audioTargets.remove(null);
         return audioTargets;
     }
 
@@ -428,7 +542,7 @@ public final class RadioService extends MediaLibraryService {
     }
 
     private boolean eligibleForNavigation(Catalog.Station station) {
-        if (station == null) return false;
+        if (station == null || catalog.excluded(station)) return false;
         RadioDiscovery.Source source = catalog.discovery.source(station.id);
         return source != null && !adjacentAudio.shouldSkip(station.id, source.videoId());
     }
@@ -452,7 +566,8 @@ public final class RadioService extends MediaLibraryService {
         if (!engine.isPlaying()) return;
         Set<Catalog.Station> stations = refreshPreloadTargets(current());
         if (engine.getTotalBufferedDuration() < PRELOAD_MIN_BUFFER_MS) {
-            adjacentAudio.cancelUnfinished();
+            if (dataProfile() != PreloadPolicy.Profile.HIGH) adjacentAudio.refresh(Collections.emptyList());
+            else adjacentAudio.cancelUnfinished();
             scheduleBufferRefresh(4_000);
             return;
         }
@@ -556,7 +671,7 @@ public final class RadioService extends MediaLibraryService {
 
     private boolean playStation(Catalog.Station station, RadioDiscovery.Source source,
                                 boolean scanning, long resumePosition) {
-        if (source == null) return false;
+        if (source == null || catalog.excluded(station)) return false;
         TuningEffect effect = TuningEffect.selected(preferences);
         boolean playSweep = effect != TuningEffect.OFF && (current() != station || stationChangedWhilePaused);
         if (playSweep) prepareTuning();
@@ -579,6 +694,7 @@ public final class RadioService extends MediaLibraryService {
 
     private void moveToStation(Catalog.Station station, RadioDiscovery.Source source, long resumePosition) {
         selectionGeneration++;
+        lastTuneAt = SystemClock.elapsedRealtime();
         restoreSelection = false;
         pausedStation = null;
         boolean exact = resumePosition != C.TIME_UNSET;
@@ -725,7 +841,11 @@ public final class RadioService extends MediaLibraryService {
         search.attempting = station;
         setTuneStatus(TUNE_SEARCHING, new TuneTarget(station.id, search.direction));
         boolean tuningStarted = playStation(station, search.direction == 0);
-        if (search == stationSearch) scheduleStationTimeout(tuningStarted ? STATION_TIMEOUT_MS : 0);
+        if (search == stationSearch) scheduleStationTimeout(tuningStarted ? stationTimeoutMs() : 0);
+    }
+
+    private long stationTimeoutMs() {
+        return catalog.discovery.ipv4RecoveryPossible() ? 34000 : STATION_TIMEOUT_MS;
     }
 
     private void scheduleStationTimeout(long delayMs) {
@@ -778,6 +898,9 @@ public final class RadioService extends MediaLibraryService {
 
     private boolean recoverRecording() {
         if (recordingRecovery != null) return true;
+        if (retryAfterStationFailures()) return true;
+        catalog.discovery.warmStationUrls(Collections.emptyList());
+        adjacentAudio.cancelUnfinished();
         if (!engine.getPlayWhenReady() || failedRecordings.size() >= MAX_FAILED_RECORDINGS) return false;
         Catalog.Station station = current();
         String failed = activeVideoId();
@@ -815,11 +938,14 @@ public final class RadioService extends MediaLibraryService {
                 if (replacement == null || failedRecordings.contains(choice.videoId())) continue;
                 playbackDiagnostics.record(station.id, "Trying an alternate recording");
                 playStation(station, replacement, false, position);
-                if (stationSearch != null) scheduleStationTimeout(STATION_TIMEOUT_MS);
+                if (stationSearch != null) scheduleStationTimeout(stationTimeoutMs());
                 return;
             }
             playbackDiagnostics.record(station.id, "No alternate recording could be played");
-            if (stationSearch != null) advanceStationSearch();
+            if (stationSearch != null) {
+                saveFailure("Moving to next station");
+                advanceStationSearch();
+            }
             else {
                 endRequest();
                 catalog.discovery.playbackState(null, false, false);
@@ -845,12 +971,15 @@ public final class RadioService extends MediaLibraryService {
     }
 
     private void reassessSource(String stationId, String videoId) {
+        if (dataProfile() == PreloadPolicy.Profile.LOW) return;
         Catalog.Station station = catalog.station(stationId);
         if (station == null) return;
         catalog.discovery.reassessSource(stationId, videoId, candidate -> {
+            if (dataProfile() == PreloadPolicy.Profile.LOW) return Futures.immediateFuture(false);
             long position = Math.floorMod(System.currentTimeMillis(), candidate.durationMs());
             position = Math.min(position, Math.max(0, candidate.durationMs() - 10_000));
-            MediaItem item = makeItem(station, stationUri(station, candidate));
+            MediaItem item = makeItem(station, stationUri(station, candidate).buildUpon()
+                    .appendQueryParameter("verification", "1").build());
             return adjacentAudio.probe(item, position);
         });
     }
@@ -872,6 +1001,7 @@ public final class RadioService extends MediaLibraryService {
 
     private void setTuneStatus(int status, TuneTarget target) {
         if (tuneStatus == status && Objects.equals(tuneTarget, target)) return;
+        if (status == TUNE_EXHAUSTED) saveFailure("Playback failed · tap play to retry");
         tuneStatus = status;
         tuneTarget = target;
         Bundle extras = new Bundle();
@@ -1138,12 +1268,16 @@ public final class RadioService extends MediaLibraryService {
             if (appController && PLAYBACK_DETAILS.equals(command)) {
                 Bundle extras = new Bundle();
                 extras.putString(PLAYBACK_REPORT,
-                        playbackDiagnostics.report(currentStationId(), engine.getTotalBufferedDuration()));
+                        "Data mode: " + dataProfile() + " · Wi-Fi " + dataProfile(false)
+                            + " · Mobile/metered " + dataProfile(true) + "\n" +
+                            DataUsage.report() + "\n\n" + playbackDiagnostics.report(currentStationId(), engine.getTotalBufferedDuration())
+                                    + (preferences.contains(LAST_FAILURE) ? "\n\nLast saved playback failure\n"
+                                    + preferences.getString(LAST_FAILURE, "") : ""));
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS, extras));
             } else if (appController && PLAY_RECORDING.equals(command)) {
                 Catalog.Station station = catalog.station(arguments.getString(STATION_ID, ""));
                 String videoId = arguments.getString(VIDEO_ID);
-                RadioDiscovery.Source source = station == null || videoId == null
+                RadioDiscovery.Source source = !catalog.available(station) || videoId == null
                         ? null : catalog.discovery.checkedSource(station.id, videoId);
                 if (source == null) return Futures.immediateFuture(new SessionResult(SessionError.ERROR_BAD_VALUE));
                 boolean fromFavourites = arguments.getBoolean(FAVOURITES_PLAYBACK) && favourites().contains(station.id);
@@ -1194,6 +1328,7 @@ public final class RadioService extends MediaLibraryService {
 
     @Override public void onDestroy() {
         destroyed = true;
+        DataUsage.playback(false);
         cancelRecordingRecovery();
         handler.removeCallbacksAndMessages(null);
         stationSearch = null;

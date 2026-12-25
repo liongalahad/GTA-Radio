@@ -23,6 +23,11 @@ enum ShuffleScope {
         return ALL;
     }
 
+    static void clearFavouriteModes(SharedPreferences preferences, SharedPreferences.Editor editor) {
+        if (stored(preferences) == FAVOURITES) editor.remove(KEY);
+        editor.remove(RadioService.FAVOURITES_PLAYBACK);
+    }
+
     static boolean hasFavourites(SharedPreferences preferences) {
         return !preferences.getStringSet(RadioService.FAVOURITES_KEY, Collections.emptySet()).isEmpty();
     }

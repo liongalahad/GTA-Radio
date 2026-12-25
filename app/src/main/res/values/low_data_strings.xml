@@ -1,0 +1,12 @@
+<resources>
+    <string name="data_wifi_heading">Wi-Fi data mode</string>
+    <string name="data_metered_heading">Mobile / metered data mode</string>
+    <string name="data_high">High</string>
+    <string name="data_balanced">Balanced</string>
+    <string name="data_low">Low</string>
+    <string name="data_high_option">High · ~200–300 MB/h\nFour audio preloads for the fastest switching.</string>
+    <string name="data_balanced_option">Balanced · ~60–250 MB/h\nAdaptive preloading; less data during longer listening.</string>
+    <string name="data_low_option">Low · ~60–100 MB/h\nRefresh URLs only. Minimises data use, but switching stations may be slower.</string>
+    <string name="data_estimate_note">Rough estimates at typical audio bitrates. Usage depends on switching frequency, station bitrate, scanning and connection retries. Audio quality is unchanged in all modes.</string>
+    <string name="data_apply">Apply</string>
+</resources>

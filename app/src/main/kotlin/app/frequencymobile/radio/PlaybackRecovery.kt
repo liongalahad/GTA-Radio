@@ -1,7 +1,7 @@
 package app.frequencymobile.radio
 
 internal class RecoveryGates {
-    val playback = PlaybackRecovery(10_000L)
+    var playback = PlaybackRecovery(10_000L)
     val discovery = PlaybackRecovery(120_000L)
 }
 
@@ -42,4 +42,23 @@ internal fun refreshReason(idleMs: Long, networkChanged: Boolean): String? = whe
     networkChanged -> "network changed"
     idleMs >= 1_800_000L -> "idle for 30 min"
     else -> null
+}
+
+/** Count failed stations, never individual URLs, background checks or preload errors. */
+internal class StationFailures {
+    private var previous: String? = null
+    private var lastFailure = 0L
+    private var resetAllowedAt = 0L
+
+    fun playing() { previous = null }
+
+    fun needsReset(station: String, now: Long): Boolean {
+        val consecutive = previous != null && previous != station && now - lastFailure in 0L..120_000L
+        previous = station
+        lastFailure = now
+        if (!consecutive || now < resetAllowedAt) return false
+        previous = null
+        resetAllowedAt = now + 60_000L
+        return true
+    }
 }

@@ -1,12 +1,12 @@
-# GTA Radio 0.9.8 beta
+### What’s new in 0.9.10
 
-- Improved YouTube search and playback compatibility for phones affected by the request-language issue.
-- Start a station from Favourites to use that list for Next and Previous. Choose All games, Current game or Favourites in **Settings → Shuffle** or by holding Shuffle. Removing the last favourite restores All games when Favourites shuffle is selected.
-- Hold Play or a station to choose another recording when available. Switching recordings keeps your playback position. If a source fails, the app tries an alternative and remembers it once playback starts.
-- A **What's New** popup lists the changes after updating. The app checks GitHub on launch at most once every 24 hours. **Settings → Check for updates** checks immediately.
+- **Exclude stations or games.** Long-press a station or game on your phone to exclude it from playback, Shuffle and Android Auto. Excluding it also removes affected favourites. Tap the grey icon to restore playback. Restoring a game preserves individual station exclusions.
+- **Choose how much data to use.** Wi-Fi defaults to High and mobile or metered networks to Balanced. Low prepares station links without preloading audio, so switching can take longer. All three modes keep the same playback quality.
+- **Automatic playback recovery.** If two different stations fail within two minutes, the app refreshes the playback session and retries. It also retries failed connections when the network changes during tuning.
+- **Improved Wi-Fi connectivity.** On eligible Wi-Fi networks, the app can retry over IPv4 after a timeout. VPN routing stays in place.
+- **Better diagnostics.** Playback details shows data per listening hour and saves the last failure across restarts. Discovery details includes network checks and troubleshooting suggestions.
+- **Simpler controls.** Shuffle choices stay open until you tap Close or dismiss the dialog. Settings opens over the radio skin.
 
 ### Installation
 
-Download **GTA-Radio-0.9.8-beta-universal.apk** and open it on your phone. Choose **Update** if you already have the official beta installed. Your favourites and settings carry over.
-
-Android 8.0 or newer and an internet connection are required. Station availability depends on YouTube.
+Download **GTA-Radio-0.9.10-beta-universal.apk** below and install it over your existing official beta to keep your settings and favourites. Requires Android 8.0 or newer and an internet connection.

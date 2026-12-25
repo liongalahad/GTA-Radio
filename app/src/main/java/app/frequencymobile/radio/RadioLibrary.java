@@ -54,7 +54,9 @@ final class RadioLibrary {
         if (ROOT.equals(id)) return ImmutableList.of(item(GAMES), item(FAVOURITES));
         if (GAMES.equals(id)) {
             List<MediaItem> games = new ArrayList<>();
-            for (Catalog.Game game : catalog.availableGames()) games.add(item(GAME_PREFIX + game.id));
+            for (Catalog.Game game : catalog.availableGames()) {
+                if (!catalog.availableStations(game.stations).isEmpty()) games.add(item(GAME_PREFIX + game.id));
+            }
             return games;
         }
         if (FAVOURITES.equals(id)) {
