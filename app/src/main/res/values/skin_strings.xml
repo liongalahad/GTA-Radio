@@ -1,9 +1,14 @@
 <resources>
     <string name="skin_heading">Now Playing skin</string>
+    <string name="background_heading">Player background</string>
+    <string name="background_moving">Moving</string>
+    <string name="background_fixed">Fixed</string>
     <string name="browse_layout_heading">Browse layout</string>
     <string name="browse_layout_gallery">Gallery</string>
     <string name="browse_layout_original">Original</string>
     <string name="skin_modern">Modern</string>
     <string name="skin_retro">Classic radio</string>
     <string name="skin_synthpop">Synthpop</string>
+    <string name="skin_carousel">Carousel</string>
+    <string name="skin_wheel">Radio Wheel</string>
 </resources>

@@ -10,8 +10,8 @@ class ScanAdviceTest {
 
     @Test fun vpnRequiresThreeMatchingStationFailures() {
         val tracker = ScanAdviceTracker<String>()
-        repeat(2) { tracker.observe(vpn, "No direct stream (SABR)"); assertNull(tracker.hint(vpn)) }
-        tracker.observe(vpn, "Search · HTTP 400")
+        repeat(2) { tracker.observe(vpn, "Connection timed out"); assertNull(tracker.hint(vpn)) }
+        tracker.observe(vpn, "DNS lookup failed")
         assertEquals(ScanAdvice.VPN, tracker.hint(vpn))
         tracker.observe(vpn, null)
         assertNull(tracker.hint(vpn))
@@ -20,6 +20,9 @@ class ScanAdviceTest {
     @Test fun differentNetworkAndUnrelatedFailuresResetStreak() {
         val tracker = ScanAdviceTracker<String>()
         repeat(3) { tracker.observe(vpn, "No direct stream (SABR)") }
+        assertNull(tracker.hint(vpn))
+        repeat(3) { tracker.observe(vpn, "HTTP 400") }
+        assertNull(tracker.hint(vpn))
         assertNull(tracker.hint(wifi))
         tracker.observe(wifi, "Connection timed out")
         assertNull(tracker.hint(wifi))

@@ -6,6 +6,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DataUsageTest {
+    @Test fun sabrAndNetworkTotalsAreIndependent() {
+        val totals = TrafficTotals()
+        assertEquals(TrafficKind.METADATA, sharedTraffic("googlevideo.com.invalid"))
+        assertEquals(UsageNetwork.OTHER, usageNetwork(true, true))
+        assertEquals(UsageNetwork.OTHER, usageNetwork(false, false))
+        totals.received(TrafficLabel(sharedTraffic("r1.googlevideo.com"), network = usageNetwork(true, false)), 2_000_000, false)
+        totals.received(TrafficLabel(sharedTraffic("youtube.com"), network = usageNetwork(false, true)), 1_000_000, false)
+        val report = totals.report()
+        assertTrue(report.contains("Wi-Fi 2.00 MB · Mobile 1.00 MB"))
+        assertTrue(report.contains("SABR audio (all uses) 2.00 MB · Shared YouTube metadata 1.00 MB"))
+        assertTrue(report.contains("Accounted HTTP 3.00 MB"))
+    }
+
     @Test fun categorizedBytesAndSubsetsDoNotDoubleCount() {
         val totals = TrafficTotals()
         totals.received(TrafficLabel(TrafficKind.PLAYBACK), 10_000_000, false)

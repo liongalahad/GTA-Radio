@@ -95,14 +95,7 @@ internal class StationMatcher(games: List<GameIdentity>, stations: List<MasterSt
 
     fun rank(station: MasterStation, candidates: Collection<VideoCandidate>): List<RankedSource> =
         candidates.distinctBy(VideoCandidate::id).mapNotNull { score(station, it) }
-            .sortedWith(compareByDescending<RankedSource> { durationPriority(station, it) }
-                .thenByDescending { it.score }.thenBy { it.deviation }.thenBy { it.video.id })
-
-    private fun durationPriority(station: MasterStation, match: RankedSource): Int = when {
-        abs(match.video.seconds - station.references.first()) <= 1 -> 2
-        abs(match.video.seconds - match.referenceSeconds) <= 1 -> 1
-        else -> 0
-    }
+            .sortedWith(station.durationOrder())
 
     fun ambiguous(station: MasterStation, ranked: List<RankedSource>): Boolean {
         val first = ranked.firstOrNull() ?: return false
@@ -111,7 +104,7 @@ internal class StationMatcher(games: List<GameIdentity>, stations: List<MasterSt
                 first.referenceSeconds == candidate.referenceSeconds &&
                 first.video.seconds == candidate.video.seconds)
         } ?: return false
-        if (durationPriority(station, first) != durationPriority(station, next)) return false
+        if (station.gap(first) != station.gap(next)) return false
         if (first.deviation == 0.0 && next.deviation != 0.0) return false
         return first.score - next.score <= 2 && abs(first.deviation - next.deviation) <= .01
     }
@@ -171,3 +164,8 @@ internal class StationMatcher(games: List<GameIdentity>, stations: List<MasterSt
 
     private fun String.hasPhrase(term: String) = " $term " in " $this "
 }
+
+// A cut-down reference can establish eligibility, but prefer the complete broadcast.
+internal fun MasterStation.gap(source: RankedSource) = abs(source.video.seconds - references.first())
+internal fun MasterStation.durationOrder() = compareBy<RankedSource> { gap(it) }
+    .thenByDescending { it.score }.thenBy { it.video.id }

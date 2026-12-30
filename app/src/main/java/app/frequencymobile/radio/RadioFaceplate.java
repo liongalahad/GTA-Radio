@@ -59,6 +59,7 @@ final class RadioFaceplate {
             case RETRO -> CLASSIC;
             case MODERN -> MODERN;
             case SYNTHPOP -> SYNTHPOP;
+            case CAROUSEL, WHEEL -> throw new IllegalArgumentException("Station pickers have no faceplate");
         };
         if (skin == NowPlayingSkin.MODERN) {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);

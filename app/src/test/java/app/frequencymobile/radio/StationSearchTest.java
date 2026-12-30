@@ -60,9 +60,9 @@ public final class StationSearchTest {
         assertNull(search.nextAvailable(id -> true));
     }
 
-    @Test public void shufflePreferenceUsesAllGamesByDefault() {
-        assertEquals(ShuffleScope.ALL, ShuffleScope.from(null));
-        assertEquals(ShuffleScope.ALL, ShuffleScope.from("unknown"));
+    @Test public void shufflePreferenceUsesSequentialByDefault() {
+        assertEquals(ShuffleScope.SEQUENTIAL, ShuffleScope.from(null));
+        assertEquals(ShuffleScope.SEQUENTIAL, ShuffleScope.from("unknown"));
         for (ShuffleScope scope : ShuffleScope.values()) {
             assertEquals(scope, ShuffleScope.from(scope.name()));
         }

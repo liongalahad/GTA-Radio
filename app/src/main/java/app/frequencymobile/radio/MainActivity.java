@@ -67,8 +67,6 @@ public final class MainActivity extends Activity {
     private static final String CHANGELOG_DISMISSED = "changelog_dismissed_release";
     // Bump this when publishing new notes without changing the Android version code.
     private static final int CHANGELOG_REVISION = 2;
-    private static final String SHUFFLE_HINT_DISABLED = "shuffle_hint_disabled";
-    private static final String SHUFFLE_FAVOURITES_HINT_SEEN = "shuffle_favourites_hint_seen";
     private static final String SOURCE_HINT_DISABLED = "source_hint_disabled";
     private static final int BACKGROUND = 0xff10131b;
     private static final int SURFACE = 0xff191f2b;
@@ -106,7 +104,11 @@ public final class MainActivity extends Activity {
     private Bundle stationScrolls = new Bundle();
     private Catalog.Station pendingTune;
     private boolean pendingFavouriteTune;
-    private boolean pendingShuffle;
+    private String orderMessage;
+    private final Runnable clearOrderMessage = () -> {
+        orderMessage = null;
+        updateDiscoveryFooters();
+    };
     private int pendingDirection;
     private Catalog.Station lastShownStation;
     private boolean unavailable;
@@ -122,7 +124,6 @@ public final class MainActivity extends Activity {
     private Dialog radioDialog;
     private Dialog openDialog;
     private AlertDialog settingsChoiceDialog;
-    private final int settingsShuffleValueId = View.generateViewId();
     private AlertDialog recordingDialog;
     private AlertDialog changelogDialog;
     private PopupWindow controlHint;
@@ -146,6 +147,7 @@ public final class MainActivity extends Activity {
             renderContent(scroll.getScrollY());
             updatePlayback();
         } else if (ShuffleScope.KEY.equals(key)) updateShuffleIndicators();
+        else if (RadioService.FAVOURITES_PLAYBACK.equals(key) && expanded != null) updatePlayback();
     };
 
     @Override public void onCreate(Bundle state) {
@@ -197,7 +199,7 @@ public final class MainActivity extends Activity {
         tabs = horizontal();
         tabs.setPadding(dp(14), 0, dp(14), 0);
         root.addView(tabs, new LinearLayout.LayoutParams(MATCH, dp(58)));
-        discoveryFooter = newDiscoveryFooter();
+        discoveryFooter = newPlayerFooter();
         root.addView(discoveryFooter, new LinearLayout.LayoutParams(MATCH, WRAP));
         applyBrowseChrome();
         renderContent(usesGallery() ? galleryScroll() : browseScroll);
@@ -264,7 +266,7 @@ public final class MainActivity extends Activity {
         shuffle.setPadding(dp(10), 0, dp(12), 0);
         shuffle.addView(new RadioGraphic(this, SHUFFLE, ICE, 18),
                 new LinearLayout.LayoutParams(dp(24), MATCH));
-        TextView shuffleLabel = text("Shuffle", 13, TEXT, true);
+        TextView shuffleLabel = text("Order", 13, TEXT, true);
         shuffleLabel.setPadding(dp(4), 0, 0, 0);
         shuffle.addView(shuffleLabel);
         headerShuffle = new ShuffleButton(shuffle, WRAP, SURFACE, 14, LINE);
@@ -297,7 +299,6 @@ public final class MainActivity extends Activity {
         super.onStart();
         updates.start();
         catalog.discovery.addDiscoveryListener(discoveryListener);
-        catalog.discovery.updatePriority(game.id, favourites);
         catalog.discovery.setInUse(this, true);
         refreshDiscovery();
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener);
@@ -322,9 +323,7 @@ public final class MainActivity extends Activity {
             }
             if (controller != null) {
                 controller.addListener(playerListener);
-                if (pendingShuffle) {
-                    shuffleStation();
-                } else if (pendingDirection != 0) {
+                if (pendingDirection != 0) {
                     step(pendingDirection > 0);
                 } else if (pendingTune != null) {
                     Catalog.Station station = pendingTune;
@@ -347,6 +346,8 @@ public final class MainActivity extends Activity {
         controller = null;
         controllerFuture = null;
         updates.stop();
+        root.removeCallbacks(clearOrderMessage);
+        orderMessage = null;
         super.onStop();
     }
 
@@ -475,10 +476,13 @@ public final class MainActivity extends Activity {
                     skin.save(preferences);
                     refreshRadioSkin();
                 });
+        addPlaybackSetting(controls, R.string.background_heading, BackgroundMode.values(),
+                BackgroundMode.selected(preferences), mode -> mode.label, mode -> {
+                    mode.save(preferences);
+                    refreshRadioSkin();
+                });
         addPlaybackSetting(controls, R.string.tuning_effect_heading, TuningEffect.values(),
                 TuningEffect.selected(preferences), effect -> effect.label, effect -> effect.save(preferences));
-        addSettingsSummary(controls, R.string.shuffle_heading, shuffleScope().label,
-                value -> showShuffleChoices()).setId(settingsShuffleValueId);
         addDataModeSetting(controls, false);
         addDataModeSetting(controls, true);
 
@@ -493,7 +497,7 @@ public final class MainActivity extends Activity {
         library.addView(status);
         TextView scan = settingsAction(catalog.discovery.scanRequested() ? "Check stations now" : "Scan for radios", () -> {
             openDialog.dismiss();
-            catalog.discovery.requestScan(game.id, favourites);
+            catalog.discovery.requestScan();
         });
         TextView discovery = settingsAction("Discovery details", () -> {
             openDialog.dismiss();
@@ -994,7 +998,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams buttonSize = new LinearLayout.LayoutParams(MATCH, dp(48));
             buttonSize.topMargin = dp(8);
             card.addView(button, buttonSize);
-            clickable(button, label, () -> discovery.requestScan(game.id, favourites), ICE, 9, 0);
+            clickable(button, label, () -> discovery.requestScan(), ICE, 9, 0);
         }
     }
 
@@ -1051,6 +1055,14 @@ public final class MainActivity extends Activity {
         updatePlayback();
     }
 
+    private void showOrderMessage(ShuffleScope mode) {
+        dismissControlHint();
+        root.removeCallbacks(clearOrderMessage);
+        orderMessage = getString(mode.label);
+        updateDiscoveryFooters();
+        root.postDelayed(clearOrderMessage, 2000);
+    }
+
     private TextView newDiscoveryFooter() {
         TextView footer = text("", 12, ICE, false);
         footer.setGravity(Gravity.CENTER);
@@ -1060,17 +1072,31 @@ public final class MainActivity extends Activity {
         return footer;
     }
 
-    private void updateDiscoveryFooters() {
-        String progress = catalog.discovery.discoveryProgress();
-        updateDiscoveryFooter(discoveryFooter, findRadiosDisplay == null ? progress : null);
-        updateDiscoveryFooter(gamePickerFooter, progress);
-        if (expanded != null) updateDiscoveryFooter(expanded.discoveryFooter, progress);
+    private TextView newPlayerFooter() {
+        TextView footer = newDiscoveryFooter();
+        // Reserve the same line for scan progress, mode feedback and the idle state.
+        footer.setSingleLine();
+        footer.setEllipsize(TextUtils.TruncateAt.END);
+        footer.setVisibility(View.INVISIBLE);
+        return footer;
     }
 
-    private void updateDiscoveryFooter(TextView footer, String progress) {
+    private void updateDiscoveryFooters() {
+        String progress = catalog.discovery.discoveryProgress();
+        String playerStatus = orderMessage != null ? orderMessage : progress;
+        String browseStatus = findRadiosDisplay == null ? progress : null;
+        updateDiscoveryFooter(discoveryFooter, orderMessage != null ? orderMessage : browseStatus);
+        if (expanded != null) updateDiscoveryFooter(expanded.discoveryFooter, playerStatus);
+        if (gamePickerFooter != null) {
+            gamePickerFooter.setVisibility(progress == null ? View.GONE : View.VISIBLE);
+            if (progress != null) gamePickerFooter.setText(progress);
+        }
+    }
+
+    private void updateDiscoveryFooter(TextView footer, String message) {
         if (footer == null) return;
-        footer.setVisibility(progress == null ? View.GONE : View.VISIBLE);
-        if (progress != null && !progress.contentEquals(footer.getText())) footer.setText(progress);
+        footer.setVisibility(message == null ? View.INVISIBLE : View.VISIBLE);
+        if (message != null && !message.contentEquals(footer.getText())) footer.setText(message);
     }
 
     private void renderGame() {
@@ -1276,6 +1302,9 @@ public final class MainActivity extends Activity {
         final TextView gameLabel = text("", 12, ICE, true);
         final boolean full;
         private final boolean galleryMini;
+        private final NowPlayingSkin skin;
+        private final BackgroundMode backgroundMode = BackgroundMode.selected(preferences);
+        private final StationPicker picker;
         private final RadioFaceplate faceplate;
         private final SynthpopRadioSkin synthpop;
         private FrameLayout backdrop;
@@ -1286,6 +1315,8 @@ public final class MainActivity extends Activity {
         private StationScale tuningScale;
         private RadioGraphic favouriteIcon;
         private boolean favouriteSaved;
+        private int pickerColor;
+        private View[] pickerKeys;
         private RadioGraphic playIcon;
         private ShuffleButton shuffleButton;
         Catalog.Station lastStation;
@@ -1293,10 +1324,17 @@ public final class MainActivity extends Activity {
         Controls(boolean full) {
             this.full = full;
             galleryMini = !full && usesGallery();
-            NowPlayingSkin skin = full ? NowPlayingSkin.selected(preferences) : NowPlayingSkin.MODERN;
-            faceplate = full ? new RadioFaceplate(MainActivity.this, skin) : null;
+            skin = full ? NowPlayingSkin.selected(preferences) : NowPlayingSkin.MODERN;
+            picker = skin == NowPlayingSkin.WHEEL || skin == NowPlayingSkin.CAROUSEL
+                    ? new StationPicker(MainActivity.this, skin == NowPlayingSkin.WHEEL,
+                            station -> tune(station, preferences.getBoolean(RadioService.FAVOURITES_PLAYBACK, false)),
+                            MainActivity.this::step, station -> showRecordingPicker(station,
+                                    preferences.getBoolean(RadioService.FAVOURITES_PLAYBACK, false))) : null;
+            faceplate = full && picker == null ? new RadioFaceplate(MainActivity.this, skin) : null;
             synthpop = skin == NowPlayingSkin.SYNTHPOP ? new SynthpopRadioSkin(MainActivity.this) : null;
-            if (full) makeFull(); else makeMini();
+            if (picker == null) {
+                if (full) makeFull(); else makeMini();
+            }
             play.setOnLongClickListener(view -> {
                 showRecordingPicker(currentStation(), preferences.getBoolean(RadioService.FAVOURITES_PLAYBACK, false));
                 return true;
@@ -1356,18 +1394,13 @@ public final class MainActivity extends Activity {
             transport.addView(radioKey(PREVIOUS, "Previous station", () -> step(false), 23),
                     new LinearLayout.LayoutParams(0, dp(51), 1));
 
-            FrameLayout shuffle = new FrameLayout(MainActivity.this);
             dial = new TuningDial(MainActivity.this, faceplate);
-            shuffle.addView(dial, new FrameLayout.LayoutParams(MATCH, MATCH));
-            RadioGraphic shuffleIcon = new RadioGraphic(MainActivity.this, SHUFFLE, faceplate.accent(), 25);
-            shuffleIcon.setBackground(background(faceplate.skin == NowPlayingSkin.SYNTHPOP
-                    ? 0xff3d132a : 0xff242223, 25, 0x668d8272));
-            shuffle.addView(shuffleIcon, new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER));
-            shuffleButton = new ShuffleButton(shuffle, MATCH, 0, 45, 0);
+            play.addView(dial, new FrameLayout.LayoutParams(MATCH, MATCH));
+            clickable(play, "Play", () -> togglePlayback(play), 0, 45, 0);
             int diameter = faceplate.skin == NowPlayingSkin.MODERN ? 80 : 88;
             LinearLayout.LayoutParams dialSize = new LinearLayout.LayoutParams(dp(diameter), dp(diameter));
             dialSize.setMargins(dp(10), 0, dp(10), 0);
-            transport.addView(shuffleButton, dialSize);
+            transport.addView(play, dialSize);
 
             transport.addView(radioKey(NEXT, "Next station", () -> step(true), 23),
                     new LinearLayout.LayoutParams(0, dp(51), 1));
@@ -1377,11 +1410,14 @@ public final class MainActivity extends Activity {
 
             LinearLayout presets = horizontal();
             setRadioKey(favourite, "Favourite", () -> toggleFavourite(lastStation));
-            setRadioKey(play, "Play", () -> togglePlayback(play));
+            shuffleButton = new ShuffleButton(new RadioGraphic(MainActivity.this, SHUFFLE, keyTextColor(), 23),
+                    MATCH, 0, 14, 0);
+            shuffleButton.setBackground(new RippleDrawable(ColorStateList.valueOf(
+                    (faceplate.accent() & 0x00ffffff) | 0x42000000), faceplate.key(), null));
             presets.addView(favourite, new LinearLayout.LayoutParams(0, MATCH, 1));
-            LinearLayout.LayoutParams playSize = new LinearLayout.LayoutParams(0, MATCH, 1);
-            playSize.setMargins(dp(6), 0, dp(6), 0);
-            presets.addView(play, playSize);
+            LinearLayout.LayoutParams orderSize = new LinearLayout.LayoutParams(0, MATCH, 1);
+            orderSize.setMargins(dp(6), 0, dp(6), 0);
+            presets.addView(shuffleButton, orderSize);
             presets.addView(radioKey(SETTINGS, "Settings", MainActivity.this::showRadioSettings, 22),
                     new LinearLayout.LayoutParams(0, MATCH, 1));
             LinearLayout.LayoutParams presetSize = new LinearLayout.LayoutParams(MATCH, dp(48));
@@ -1432,6 +1468,37 @@ public final class MainActivity extends Activity {
             };
         }
 
+        private void installPicker(FrameLayout overlay) {
+            boolean wheel = skin == NowPlayingSkin.WHEEL;
+            int fill = wheel ? 0xe00c0e13 : 0xe0201035;
+            int edge = 0;
+            LinearLayout layout = vertical();
+            layout.setGravity(Gravity.CENTER_HORIZONTAL);
+            layout.addView(picker, new LinearLayout.LayoutParams(MATCH, 0, 1));
+            LinearLayout row = horizontal();
+            shuffleButton = new ShuffleButton(new RadioGraphic(MainActivity.this, SHUFFLE, TEXT, 19),
+                    MATCH, fill, 14, edge);
+            clickable(play, "Play", () -> togglePlayback(play), fill, 14, edge);
+            clickable(favourite, "Favourite", () -> toggleFavourite(lastStation), fill, 14, edge);
+            pickerKeys = new View[]{shuffleButton,
+                    iconButton(PREVIOUS, TEXT, "Previous station", () -> step(false), fill, 14),
+                    play, iconButton(NEXT, TEXT, "Next station", () -> step(true), fill, 14),
+                    favourite, iconButton(SETTINGS, TEXT, "Settings", MainActivity.this::showRadioSettings, fill, 14)};
+            for (View button : pickerKeys) {
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, MATCH, button == play ? 1.4f : 1);
+                size.setMargins(dp(2.5f), 0, dp(2.5f), 0);
+                row.addView(button, size);
+            }
+            FrameLayout dock = widthLimitedFrame(520);
+            dock.addView(row, new FrameLayout.LayoutParams(MATCH, MATCH));
+            LinearLayout.LayoutParams controls = new LinearLayout.LayoutParams(MATCH, dp(52));
+            controls.setMargins(dp(14), 0, dp(14), 0);
+            layout.addView(dock, controls);
+            discoveryFooter = newPlayerFooter();
+            layout.addView(discoveryFooter, new LinearLayout.LayoutParams(WRAP, WRAP));
+            overlay.addView(layout, new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+
         private FrameLayout fullScreen() {
             FrameLayout scene = new FrameLayout(MainActivity.this);
             scene.setBackgroundColor(synthpop == null ? Color.BLACK : SynthpopRadioSkin.SKY);
@@ -1448,8 +1515,9 @@ public final class MainActivity extends Activity {
             int hostTop = host == null ? 0 : Math.max(host.getStableInsetTop(), host.getSystemWindowInsetTop());
             int hostRight = host == null ? 0 : Math.max(host.getStableInsetRight(), host.getSystemWindowInsetRight());
             int hostBottom = host == null ? 0 : Math.max(host.getStableInsetBottom(), host.getSystemWindowInsetBottom());
-            overlay.setPadding(dp(16) + hostLeft, dp(12) + hostTop,
-                    dp(16) + hostRight, dp(16) + hostBottom);
+            int inset = picker == null ? dp(16) : 0;
+            overlay.setPadding(inset + hostLeft, dp(12) + hostTop,
+                    inset + hostRight, dp(16) + hostBottom);
             overlay.setOnApplyWindowInsetsListener((view, insets) -> {
                 int left, top, right, bottom;
                 if (Build.VERSION.SDK_INT >= 30) {
@@ -1473,11 +1541,15 @@ public final class MainActivity extends Activity {
                     right = Math.max(right, cutout.getSafeInsetRight());
                     bottom = Math.max(bottom, cutout.getSafeInsetBottom());
                 }
-                view.setPadding(dp(16) + Math.max(left, hostLeft), dp(12) + Math.max(top, hostTop),
-                        dp(16) + Math.max(right, hostRight), dp(16) + Math.max(bottom, hostBottom));
+                view.setPadding(inset + Math.max(left, hostLeft), dp(12) + Math.max(top, hostTop),
+                        inset + Math.max(right, hostRight), dp(16) + Math.max(bottom, hostBottom));
                 return insets;
             });
 
+            if (picker != null) {
+                installPicker(overlay);
+                return scene;
+            }
             FrameLayout dock = widthLimitedFrame(520);
             dock.setBackground(background(0xb90c1118, 17, 0));
             dock.setClipToOutline(true);
@@ -1498,7 +1570,7 @@ public final class MainActivity extends Activity {
             LinearLayout bottom = vertical();
             bottom.setGravity(Gravity.CENTER_HORIZONTAL);
             bottom.addView(dock, new LinearLayout.LayoutParams(MATCH, WRAP));
-            discoveryFooter = newDiscoveryFooter();
+            discoveryFooter = newPlayerFooter();
             bottom.addView(discoveryFooter, new LinearLayout.LayoutParams(WRAP, WRAP));
             overlay.addView(bottom, dockPosition);
             return scene;
@@ -1521,13 +1593,14 @@ public final class MainActivity extends Activity {
             button.setOnClickListener(ignored -> action.run());
         }
 
-        private int keyTextColor() { return faceplate.keyText(); }
+        private int keyTextColor() { return picker == null ? faceplate.keyText() : 0xffedf4ff; }
 
         private void updateFavouriteKey(Catalog.Station station) {
             boolean saved = favourites.contains(station.id);
             if (favouriteIcon == null || favouriteSaved != saved) {
                 if (favouriteIcon != null) favourite.removeView(favouriteIcon);
-                int savedColor = synthpop != null ? SynthpopRadioSkin.KEY_ACTIVE : faceplate.accent();
+                int savedColor = picker != null ? pickerColor
+                        : synthpop != null ? SynthpopRadioSkin.KEY_ACTIVE : faceplate.accent();
                 favouriteIcon = new RadioGraphic(MainActivity.this, saved ? HEART_FILLED : HEART,
                         saved ? savedColor : keyTextColor(), 20);
                 favourite.addView(favouriteIcon, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -1536,14 +1609,52 @@ public final class MainActivity extends Activity {
             favourite.setContentDescription(favouriteDescription(station, saved));
         }
 
-        private void turnDial(int direction, boolean scanning) {
+        private void turnDial(int direction, boolean scanning, Catalog.Station previous) {
+            if (picker != null) {
+                if (scanning && skin == NowPlayingSkin.WHEEL) {
+                    picker.spin(previous, Collections.emptyList(), direction);
+                } else if (scanning) {
+                    ShuffleScope scope = shuffleScope();
+                    List<Catalog.Station> candidates = new ArrayList<>(shownAvailable);
+                    candidates.removeIf(entry -> catalog.excluded(entry)
+                            || (scope == ShuffleScope.GAME && entry.game != lastStation.game)
+                            || (scope == ShuffleScope.FAVOURITES && !favourites.contains(entry.id)));
+                    picker.spin(previous, candidates, direction);
+                }
+                return;
+            }
             dial.turn(direction, scanning);
             tuningScale.tune(lastStation, true, scanning);
             grain.flash(scanning ? TuningSound.SHUFFLE_MS : TuningSound.STEP_MS);
         }
 
         void update(Catalog.Station station, boolean requested, String subtitle) {
-            if (lastStation != station) {
+            if (picker != null) {
+                if (lastStation == null || lastStation.game != station.game) showGameArtwork(station.game);
+                int color = galleryAccent(station.game);
+                if (pickerColor != color) {
+                    pickerColor = color;
+                    // Two consecutive favourites may have different game colours.
+                    favourite.removeAllViews();
+                    favouriteIcon = null;
+                    int fill = skin == NowPlayingSkin.WHEEL ? 0xe00c0e13 : 0xe0201035;
+                    int edge = (color & 0xffffff) | 0xaa000000;
+                    for (View key : pickerKeys) key.setBackground(withRipple(background(fill, 14, edge), 14));
+                }
+                lastStation = station;
+                boolean savedOnly = preferences.getBoolean(RadioService.FAVOURITES_PLAYBACK, false)
+                        && !favourites.isEmpty();
+                List<Catalog.Station> pool = new ArrayList<>();
+                for (Catalog.Station entry : savedOnly ? catalog.stations : station.game.stations) {
+                    if (entry == station || ((!savedOnly || favourites.contains(entry.id))
+                            && shownAvailable.contains(entry) && !catalog.excluded(entry))) pool.add(entry);
+                }
+                boolean live = controller != null && controller.isPlaying() && pendingTune == null
+                        && tuneStatus() == 0;
+                String state = live ? "ON AIR" : subtitle.equals(station.game.name)
+                        ? requested ? "Tuning in…" : "Paused" : subtitle;
+                picker.show(station, pool, state);
+            } else if (lastStation != station) {
                 artwork.removeAllViews();
                 artwork.setBackground(glassSurface(full ? 7 : 12, 0xff34435c, 0xff242e41, 0x4daec3e5));
                 artwork.setClipToOutline(true);
@@ -1572,9 +1683,14 @@ public final class MainActivity extends Activity {
             if (playIcon == null || !description.contentEquals(play.getContentDescription())) {
                 if (playIcon != null) play.removeView(playIcon);
                 playIcon = new RadioGraphic(MainActivity.this, icon,
-                        full ? keyTextColor() : galleryMini ? WARM_TEXT : INK, full || galleryMini ? 24 : 19);
+                        dial != null ? faceplate.accent() : full ? keyTextColor() : galleryMini ? WARM_TEXT : INK,
+                        dial != null ? 25 : full || galleryMini ? 24 : 19);
                 if (full) {
-                    play.addView(playIcon, new FrameLayout.LayoutParams(MATCH, MATCH));
+                    if (dial != null) {
+                        playIcon.setBackground(background(skin == NowPlayingSkin.SYNTHPOP
+                                ? 0xff3d132a : 0xff242223, 25, 0x668d8272));
+                        play.addView(playIcon, new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER));
+                    } else play.addView(playIcon, new FrameLayout.LayoutParams(MATCH, MATCH));
                     play.setContentDescription(description);
                 } else {
                     if (!galleryMini) playIcon.setBackground(glassSurface(15, 0xfff0f6ff, 0xffa2bde3, 0xe5edf6ff));
@@ -1584,12 +1700,27 @@ public final class MainActivity extends Activity {
             }
         }
 
+        private Artwork.Slideshow pickerSlideshow;
+
         private void showGameArtwork(Catalog.Game game) {
+            if (picker != null) {
+                if (pickerSlideshow != null) {
+                    pickerSlideshow.switchGame(game);
+                    return;
+                }
+                boolean wheel = skin == NowPlayingSkin.WHEEL;
+                pickerSlideshow = Artwork.Slideshow.forPicker(MainActivity.this, game, backgroundMode);
+                backdrop.addView(pickerSlideshow, new FrameLayout.LayoutParams(MATCH, MATCH));
+                backdrop.setForeground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        wheel ? new int[]{0xb7101014, 0xb8121116, 0xf3090a0f}
+                              : new int[]{0x94753874, 0x81672a5d, 0xcd422536}));
+                return;
+            }
             backdrop.removeAllViews();
             if (synthpop != null) {
                 backdrop.addView(synthpop.backdrop(), new FrameLayout.LayoutParams(MATCH, MATCH));
             }
-            Artwork.Slideshow slideshow = new Artwork.Slideshow(MainActivity.this, game, synthpop == null);
+            Artwork.Slideshow slideshow = new Artwork.Slideshow(MainActivity.this, game, synthpop == null, backgroundMode);
             backdrop.addView(slideshow, new FrameLayout.LayoutParams(MATCH, MATCH));
             if (faceplate.skin == NowPlayingSkin.MODERN) {
                 glassBackdrop.removeAllViews();
@@ -1662,7 +1793,6 @@ public final class MainActivity extends Activity {
         browsingFavourites = false;
         browsingGames = false;
         preferences.edit().putString("game", selected.id).apply();
-        catalog.discovery.updatePriority(game.id, favourites);
         renderTabs();
         renderContent(usesGallery() ? galleryScroll() : 0);
         if (usesGallery()) updatePlayback();
@@ -1676,34 +1806,6 @@ public final class MainActivity extends Activity {
         if (headerShuffle != null) headerShuffle.refresh();
         if (mini != null) mini.shuffleButton.refresh();
         if (expanded != null) expanded.shuffleButton.refresh();
-        if (openDialog != null) {
-            TextView shuffleValue = openDialog.findViewById(settingsShuffleValueId);
-            if (shuffleValue != null) shuffleValue.setText(shuffleScope().label);
-        }
-    }
-
-    private void showShuffleChoices() {
-        dismissControlHint();
-        ShuffleScope selected = shuffleScope();
-        boolean favouritesHere = ShuffleScope.hasFavourites(preferences);
-        ShuffleScope[] scopes = ShuffleScope.values();
-        String[] labels = new String[favouritesHere ? scopes.length : scopes.length - 1];
-        for (int i = 0; i < labels.length; i++) labels[i] = getString(scopes[i].label);
-        FrameLayout options = new FrameLayout(this);
-        FrameLayout.LayoutParams checkboxPosition = new FrameLayout.LayoutParams(MATCH, WRAP);
-        checkboxPosition.setMargins(dp(20), 0, dp(20), 0);
-        options.addView(reminderCheckbox(SHUFFLE_HINT_DISABLED), checkboxPosition);
-        AlertDialog choiceDialog = showSettingsChoice(new AlertDialog.Builder(this)
-                .setTitle(R.string.shuffle_scope_title)
-                .setView(options)
-                .setSingleChoiceItems(labels, selected.ordinal(), (dialog, choice) -> {
-                    ShuffleScope scope = scopes[choice].withFavourites(ShuffleScope.hasFavourites(preferences));
-                    preferences.edit().putString(ShuffleScope.KEY, scope.name()).apply();
-                    updateShuffleIndicators();
-                    ((AlertDialog) dialog).getListView().setItemChecked(scope.ordinal(), true);
-                })
-                .setNegativeButton(R.string.shuffle_close, null));
-        if (choiceDialog != null) choiceDialog.setCanceledOnTouchOutside(true);
     }
 
     private AlertDialog showSettingsChoice(AlertDialog.Builder builder) {
@@ -1716,7 +1818,7 @@ public final class MainActivity extends Activity {
 
     private CheckBox reminderCheckbox(String preferenceKey) {
         CheckBox checkbox = new CheckBox(this);
-        checkbox.setText(R.string.shuffle_disable_hints);
+        checkbox.setText(R.string.source_disable_hints);
         checkbox.setChecked(preferences.getBoolean(preferenceKey, false));
         checkbox.setOnCheckedChangeListener((button, checked) ->
                 preferences.edit().putBoolean(preferenceKey, checked).apply());
@@ -1725,18 +1827,6 @@ public final class MainActivity extends Activity {
 
     private void dismissControlHint() {
         if (controlHint != null) controlHint.dismiss();
-    }
-
-    private void showShuffleHint(View anchor) {
-        boolean favouritesTipSeen = preferences.getBoolean(SHUFFLE_FAVOURITES_HINT_SEEN, false);
-        ShuffleHint hint = ShuffleHint.next(!favourites.isEmpty(), favouritesTipSeen,
-                preferences.getBoolean(SHUFFLE_HINT_DISABLED, false));
-        if (hint == ShuffleHint.NONE) return;
-        String message = getString(hint == ShuffleHint.FAVOURITES
-                ? R.string.shuffle_favourites_hint : R.string.shuffle_hold_hint);
-        if (showControlHint(anchor, message) && hint == ShuffleHint.FAVOURITES && !favouritesTipSeen) {
-            preferences.edit().putBoolean(SHUFFLE_FAVOURITES_HINT_SEEN, true).apply();
-        }
     }
 
     private void showSourceHint(View anchor) {
@@ -1762,7 +1852,7 @@ public final class MainActivity extends Activity {
         hintBody.setGravity(Gravity.TOP);
         hintBody.setBackground(background(RAISED, 10, 0));
         hintBody.addView(label, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        hintBody.addView(iconButton(CLOSE, MUTED, getString(R.string.shuffle_close_hint),
+        hintBody.addView(iconButton(CLOSE, MUTED, getString(R.string.source_close_hint),
                 this::dismissControlHint, 0, 10), new LinearLayout.LayoutParams(dp(48), dp(48)));
         hintBody.setOnLongClickListener(view -> {
             dismissControlHint();
@@ -1864,9 +1954,11 @@ public final class MainActivity extends Activity {
 
     private final class ShuffleButton extends FrameLayout {
         private final TextView marker = text("", 10, INK, true);
+        private final RadioGraphic symbol;
 
         ShuffleButton(View face, int width, int fill, int radius, int stroke) {
             super(MainActivity.this);
+            symbol = face instanceof RadioGraphic graphic ? graphic : (RadioGraphic) ((LinearLayout) face).getChildAt(0);
             addView(face, new FrameLayout.LayoutParams(width, MATCH));
             marker.setGravity(Gravity.CENTER);
             marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1875,65 +1967,26 @@ public final class MainActivity extends Activity {
             position.setMargins(0, dp(3), dp(3), 0);
             addView(marker, position);
             clickable(this, "Shuffle", () -> {
-                shuffleStation();
-                showShuffleHint(this);
+                ShuffleScope mode = ShuffleScope.cycle(preferences);
+                updateShuffleIndicators();
+                showOrderMessage(mode);
             }, fill, radius, stroke);
-            setOnLongClickListener(ignored -> {
-                showShuffleChoices();
-                return true;
-            });
             refresh();
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            if (hintAnchor == this) dismissControlHint();
-            super.onDetachedFromWindow();
         }
 
         void refresh() {
             ShuffleScope scope = shuffleScope();
-            marker.setVisibility(scope == ShuffleScope.ALL ? View.GONE : View.VISIBLE);
+            symbol.setSequential(scope == ShuffleScope.SEQUENTIAL);
+            marker.setVisibility(scope == ShuffleScope.GAME || scope == ShuffleScope.FAVOURITES ? View.VISIBLE : View.GONE);
             marker.setText(scope == ShuffleScope.GAME ? "1" : "♥");
-            setContentDescription(switch (scope) {
-                case ALL -> "Shuffle all games. Long press for options.";
-                case GAME -> "Shuffle current game. Long press for options.";
-                case FAVOURITES -> "Shuffle favourites. Long press for options.";
-            });
+            setContentDescription(getString(scope.label) + ". Tap to cycle.");
         }
-    }
-
-    private void shuffleStation() {
-        if (currentStation() == null) return;
-        if (controller == null) {
-            if (unavailable) {
-                Toast.makeText(this, "The player is unavailable", Toast.LENGTH_SHORT).show();
-            } else {
-                pendingTune = null;
-                pendingDirection = 0;
-                pendingShuffle = true;
-                updatePlayback();
-            }
-            return;
-        }
-        pendingShuffle = false;
-        ShuffleScope scope = shuffleScope();
-        ListenableFuture<SessionResult> result = controller.sendCustomCommand(RadioService.SHUFFLE, Bundle.EMPTY);
-        result.addListener(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            try {
-                if (result.get().resultCode == SessionResult.RESULT_SUCCESS) return;
-                String message = scope == ShuffleScope.FAVOURITES ? "No playable favourites"
-                        : scope == ShuffleScope.GAME ? "No playable stations in the current game" : "No playable stations";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            } catch (Exception ignored) {
-                // The controller may disconnect while the command is in flight.
-            }
-        }, this::runOnUiThread);
     }
 
     private void refreshRadioSkin() {
         if (radioDialog == null || expanded == null
-                || expanded.faceplate.skin == NowPlayingSkin.selected(preferences)) return;
+                || (expanded.skin == NowPlayingSkin.selected(preferences)
+                    && expanded.backgroundMode == BackgroundMode.selected(preferences))) return;
         dismissControlHint();
         expanded = new Controls(true);
         radioDialog.setContentView(expanded.fullScreen());
@@ -2140,7 +2193,6 @@ public final class MainActivity extends Activity {
 
     private void tune(Catalog.Station station, boolean fromFavourites) {
         if (!catalog.available(station)) return;
-        pendingShuffle = false;
         pendingDirection = 0;
         if (controller == null) {
             if (unavailable) {
@@ -2177,13 +2229,24 @@ public final class MainActivity extends Activity {
         if (controller != null) {
             Bundle arguments = new Bundle();
             arguments.putInt(RadioService.STEP_DIRECTION, direction);
-            controller.sendCustomCommand(RadioService.STEP_STATION, arguments);
+            ShuffleScope order = shuffleScope();
+            var result = controller.sendCustomCommand(RadioService.STEP_STATION, arguments);
+            result.addListener(() -> {
+                if (isFinishing() || isDestroyed() || order != shuffleScope()) return;
+                try {
+                    if (result.get().resultCode == SessionResult.RESULT_SUCCESS) return;
+                    String message = !forward && order != ShuffleScope.SEQUENTIAL ? "No previous station in history"
+                            : order == ShuffleScope.FAVOURITES ? "No playable favourites" : "No other playable station";
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {
+                    // Controller disconnected while the request was in flight.
+                }
+            }, this::runOnUiThread);
             pendingDirection = 0;
         } else if (unavailable) {
             Toast.makeText(this, "The player is unavailable", Toast.LENGTH_SHORT).show();
         } else {
             pendingTune = null;
-            pendingShuffle = false;
             pendingDirection = direction;
             updatePlayback();
         }
@@ -2224,7 +2287,7 @@ public final class MainActivity extends Activity {
         boolean showingTrack = false;
         if (unavailable) {
             subtitle = "Player unavailable";
-        } else if (pendingTune != null || pendingShuffle || pendingDirection != 0) {
+        } else if (pendingTune != null || pendingDirection != 0) {
             subtitle = "Connecting…";
         } else if (controller != null) {
             if (tuneStatus == RadioService.TUNE_EXHAUSTED) {
@@ -2257,7 +2320,10 @@ public final class MainActivity extends Activity {
                     && !preferences.getBoolean(RadioService.FAVOURITES_PLAYBACK, false)) selectGame(station.game);
             if (expanded != null) {
                 boolean movedBack = navigation ? direction < 0 : catalog.adjacent(previous, -1) == station;
-                expanded.turnDial(movedBack ? -1 : 1, scanning);
+                // Shuffle history uses a negative step so playback can return to the exact station.
+                boolean reverseSweep = navigation && direction < 0 && expanded.picker != null
+                        && shuffleScope() != ShuffleScope.SEQUENTIAL;
+                expanded.turnDial(movedBack ? -1 : 1, scanning || reverseSweep, previous);
             }
         }
         for (Tile tile : visibleTiles) tile.update(station, playing);
@@ -2280,7 +2346,7 @@ public final class MainActivity extends Activity {
         return (int) new ArgbEvaluator().evaluate(.36f, ICE, game.color);
     }
 
-    private int galleryAccent(Catalog.Game game) {
+    static int galleryAccent(Catalog.Game game) {
         return Catalog.DEFAULT_GAME.equals(game.id) ? CORAL : game.color;
     }
 

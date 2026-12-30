@@ -5,6 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AudioRangePlanTest {
+    @Test fun shortTunesUseSmallerRangesWithinServerLimit() {
+        val audio = AudioRangePlan(1_000_000, 256 * 1024L)
+        assertEquals(64 * 1024L, audio.requestSize(4))
+        assertEquals(128 * 1024L, audio.requestSize(8))
+        assertEquals(128 * 1024L, audio.requestSize(10))
+        assertEquals(256 * 1024L, audio.requestSize(15))
+        assertEquals(256L, plan.requestSize(4))
+    }
     private val plan = AudioRangePlan(length = 1_000, chunkSize = 256)
 
     @Test fun boundsSeekAndExplicitByteCount() {

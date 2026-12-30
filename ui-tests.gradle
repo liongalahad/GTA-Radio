@@ -1,0 +1,16 @@
+// Optional simulated Android tests. Run ./gradlew -I ui-tests.gradle :app:testDebugUnitTest
+allprojects {
+ afterEvaluate { proj ->
+  if (proj.name == 'app') {
+    android.testOptions.unitTests.includeAndroidResources = true
+    android.sourceSets.test.java.srcDir new File(rootDir,'ui-tests')
+    dependencies { testImplementation 'org.robolectric:robolectric:4.16.1' }
+    tasks.withType(Test).configureEach {
+       def captures = new File(rootDir,'build/test-captures')
+       doFirst { captures.mkdirs() }
+       systemProperty 'snapdir', captures.absolutePath
+       maxHeapSize = '1900m'
+    }
+  }
+ }
+}

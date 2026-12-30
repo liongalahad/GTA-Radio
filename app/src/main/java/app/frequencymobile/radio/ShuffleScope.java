@@ -4,9 +4,13 @@ import android.content.SharedPreferences;
 import java.util.Collections;
 
 enum ShuffleScope {
-    ALL(R.string.shuffle_all_games), GAME(R.string.shuffle_current_game), FAVOURITES(R.string.shuffle_favourites);
+    SEQUENTIAL(R.string.play_sequential),
+    ALL(R.string.shuffle_all_games),
+    GAME(R.string.shuffle_current_game),
+    FAVOURITES(R.string.shuffle_favourites);
 
-    static final String KEY = "shuffle_scope";
+    // The old shuffle_scope described a one-off button, never the behaviour of Next.
+    static final String KEY = "station_order";
     final int label;
 
     ShuffleScope(int label) {
@@ -20,7 +24,23 @@ enum ShuffleScope {
     static ShuffleScope from(String value) {
         if (GAME.name().equals(value)) return GAME;
         if (FAVOURITES.name().equals(value)) return FAVOURITES;
-        return ALL;
+        if (ALL.name().equals(value)) return ALL;
+        return SEQUENTIAL;
+    }
+
+    ShuffleScope next(boolean favourites) {
+        return switch (this) {
+            case SEQUENTIAL -> ALL;
+            case ALL -> GAME;
+            case GAME -> favourites ? FAVOURITES : SEQUENTIAL;
+            case FAVOURITES -> SEQUENTIAL;
+        };
+    }
+
+    static ShuffleScope cycle(SharedPreferences prefs) {
+        ShuffleScope mode = selected(prefs).next(hasFavourites(prefs));
+        prefs.edit().putString(KEY, mode.name()).apply();
+        return mode;
     }
 
     static void clearFavouriteModes(SharedPreferences preferences, SharedPreferences.Editor editor) {
@@ -37,6 +57,6 @@ enum ShuffleScope {
     }
 
     ShuffleScope withFavourites(boolean hasFavourites) {
-        return this == FAVOURITES && !hasFavourites ? ALL : this;
+        return this == FAVOURITES && !hasFavourites ? SEQUENTIAL : this;
     }
 }

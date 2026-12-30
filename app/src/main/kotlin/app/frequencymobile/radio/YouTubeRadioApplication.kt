@@ -1,5 +1,8 @@
 package app.frequencymobile.radio
 
+import com.metrolist.innertubex.sabr.SabrAudioStream
+import com.metrolist.innertubex.sabr.ExperimentalSabrApi
+import kotlinx.coroutines.flow.flow
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
@@ -77,17 +80,14 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
         discovery.recordings(stationId, excluded, includePreferred)
     override fun localCatalogue() = discovery.localCatalogue()
     override fun availableStationIds() = discovery.availableStationIds()
-    override fun requestScan(preferredGame: String, favourites: Set<String>) =
-        discovery.requestScan(preferredGame, favourites)
-    override fun updatePriority(preferredGame: String, favourites: Set<String>) =
-        discovery.updatePriority(preferredGame, favourites)
+    override fun requestScan() = discovery.requestScan()
     override fun setInUse(owner: Any, inUse: Boolean) = discovery.setInUse(owner, inUse)
     override fun recoveredGeneration() = discovery.recoveredGeneration
     override fun playbackState(videoId: String?, playing: Boolean, loading: Boolean) {
         DataUsage.playback(playing)
         youtube.playbackState(videoId, playing, loading)
     }
-    override fun resetPlaybackSession() { youtube.resetPending.set(true) }
+    override fun resetPlaybackSession(videoId: String, reason: String) { youtube.resetPending.set(videoId to reason) }
     override fun warmStationUrls(videoIds: List<String>) {
         val targets = videoIds.distinct()
         if (targets == warmVideoIds) return
@@ -114,6 +114,7 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
     override fun initialScanComplete() = discovery.initialScanComplete()
     override fun addDiscoveryListener(listener: Runnable) = discovery.addListener(listener)
     override fun removeDiscoveryListener(listener: Runnable) = discovery.removeListener(listener)
+    override fun preferRecording(stationId: String, videoId: String) = discovery.preferRecording(stationId, videoId)
     override fun recordPlayback(stationId: String, videoId: String) = discovery.recordPlayback(stationId, videoId)
     override fun reassessSource(stationId: String, videoId: String,
         buffer: Function<RadioDiscovery.Source, ListenableFuture<Boolean>>) =
@@ -127,13 +128,49 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
 
     override fun ipv4RecoveryPossible() = youtube.ipv4RecoveryPossible()
 
-    override fun mediaSourceFactory() = ProgressiveMediaSource.Factory(DataSource.Factory {
+    override fun mediaSourceFactory(bufferSeconds: java.util.function.IntSupplier) = ProgressiveMediaSource.Factory(DataSource.Factory {
         val resolver = StationResolver()
-        val stream = ResolvingDataSource(
-            RangedAudioDataSource(youtube.dataSource(resolver::usesIpv4, resolver::trafficLabel)), resolver,
-        )
-        object : DataSource by stream {
+        val direct = RangedAudioDataSource(youtube.dataSource(resolver::usesIpv4, resolver::trafficLabel)) {
+            if (resolver.foreground()) bufferSeconds.asInt else 50
+        }
+        val routed = object : DataSource by direct {
+            private var chunks: ChunkReader? = null
+            private var stationUri: Uri? = null
             override fun open(dataSpec: DataSpec): Long {
+                val source = dataSpec.customData as? YouTubeClientConnection.AudioUrl ?: return direct.open(dataSpec)
+                val bootstrap = source.stream.sabrBootstrap ?: throw IOException("Missing SABR setup")
+                val total = bootstrap.contentLengthBytes?.takeIf { it > 0 } ?: -1L
+                if (total >= 0 && dataSpec.position > total) throw IOException("Invalid audio position")
+                val wanted = when {
+                    total < 0 -> dataSpec.length
+                    dataSpec.length < 0 -> total - dataSpec.position
+                    else -> minOf(total - dataSpec.position, dataSpec.length)
+                }
+                stationUri = dataSpec.uri
+                chunks = ChunkReader(dataSpec.position, wanted, total, bootstrap.durationMs) { ms ->
+                    youtube.audioBlocks(source, ms)
+                }
+                return wanted
+            }
+            override fun getUri(): Uri? = stationUri ?: direct.uri
+            override fun read(buffer: ByteArray, offset: Int, length: Int) =
+                chunks?.read(buffer, offset, length) ?: direct.read(buffer, offset, length)
+            override fun close() {
+                val reader = chunks
+                chunks = null
+                stationUri = null
+                if (reader == null) direct.close() else reader.close()
+            }
+        }
+        val stream = ResolvingDataSource(routed, resolver)
+        object : DataSource by stream {
+            override fun open(dataSpec: DataSpec): Long = try {
+                openResolved(dataSpec)
+            } catch (error: IOException) {
+                throw resolver.describe(error, "open")
+            }
+
+            private fun openResolved(dataSpec: DataSpec): Long {
                 fun openRenewingCachedUrl(): Long {
                     try {
                         return stream.open(dataSpec)
@@ -175,24 +212,26 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
                 } catch (error: HttpDataSource.InvalidResponseCodeException) {
                     resolver.markRetry()
                     if (error.responseCode == 403 || error.responseCode == 410) resolver.forgetUrl()
-                    throw error
+                    throw resolver.describe(error, "read")
                 } catch (error: IOException) {
                     resolver.markRetry()
                     resolver.prepareIpv4Retry(error)
                     resolver.forgetUrl()
-                    throw error
+                    throw resolver.describe(error, "read")
                 }
             }
         }
     }).setLoadErrorHandlingPolicy(object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            if (LoadRecovery.handOff(info.exception, info.errorCount, youtube::isActiveVideo))
+                return androidx.media3.common.C.TIME_UNSET
             val failure = generateSequence<Throwable>(info.exception) { it.cause }.take(6)
                 .filterIsInstance<SourceUnavailable>().firstOrNull()
             if (failure != null && (failure.incompatible || info.errorCount >= 2))
                 return androidx.media3.common.C.TIME_UNSET
             return super.getRetryDelayMsFor(info)
         }
-    }).setContinueLoadingCheckIntervalBytes(64 * 1024)
+    }).setContinueLoadingCheckIntervalBytes(16 * 1024)
 
     private inner class StationResolver : ResolvingDataSource.Resolver {
         private var audio: YouTubeClientConnection.AudioUrl? = null
@@ -204,6 +243,17 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
         private var retry = false
 
         fun markRetry() { retry = true }
+
+        fun describe(error: IOException, stage: String): IOException {
+            val id = video ?: return error
+            val transport = when {
+                audio == null -> "Source lookup"
+                audio?.stream?.sabrBootstrap != null -> "SABR"
+                else -> "Direct MP4"
+            }
+            error.addSuppressed(LoadContext(id, transport, stage, foreground()))
+            return error
+        }
 
         fun trafficLabel(): TrafficLabel {
             val label = TrafficLabel(
@@ -222,6 +272,7 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
                 attemptedIpv4 = false
             }
             audio = null
+            video = null
             confirmedAudio = false
             val uri = dataSpec.uri
             if (uri.scheme != "ytstation" || uri.host != "catalog" || uri.pathSegments.size != 2) {
@@ -233,6 +284,8 @@ class YouTubeRadioApplication : Application(), RadioDiscovery {
             verification = uri.getQueryParameter("verification") == "1"
             val resolved = runBlocking { youtube.playbackUrl(videoId, uri.pathSegments.joinToString("/"), retryNetwork) }
             audio = resolved
+            if (resolved.stream.sabrBootstrap != null)
+                return dataSpec.buildUpon().setCustomData(resolved).build()
             val spec = youtube.resolved(dataSpec, resolved.stream)
             val plan = audioRangePlan(resolved.stream) ?: return spec
             return spec.buildUpon().setCustomData(plan).build()
@@ -377,11 +430,22 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
             failed = { failedIpv4(network, it) },
             action = action)
 
+    private fun requestNetwork(): UsageNetwork = try {
+        val caps = connectivity?.let { it.getNetworkCapabilities(it.activeNetwork) }
+        usageNetwork(caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
+    } catch (_: RuntimeException) {
+        UsageNetwork.OTHER
+    }
+
     private inner class Session(val ipv4: Boolean = false) {
         var users = 0
         val http = HttpClient(OkHttp) {
             engine { config {
-                eventListenerFactory { scanNetworkDiagnostics.listener(TrafficLabel(TrafficKind.METADATA)) }
+                eventListenerFactory { call ->
+                    scanNetworkDiagnostics.listener(TrafficLabel(sharedTraffic(call.request().url.host),
+                        network = requestNetwork()))
+                }
                 connectionPool(ConnectionPool())
                 if (ipv4) dns(ipv4Dns)
             } }
@@ -399,7 +463,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     private val sessionLock = Any()
     private var session = Session()
     private val gates = RecoveryGates()
-    val resetPending = java.util.concurrent.atomic.AtomicBoolean()
+    val resetPending = java.util.concurrent.atomic.AtomicReference<Pair<String, String>?>(null)
     @Volatile var scanResets = 0
         private set
     @Volatile var resets = 0
@@ -434,6 +498,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
 
     fun playbackState(id: String?, isPlaying: Boolean, busy: Boolean) {
         synchronized(sessionLock) {
+            if (id != null && resetPending.get()?.first != id) resetPending.set(null)
             activeId = id
             loading = busy
             val now = SystemClock.elapsedRealtime()
@@ -493,8 +558,9 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
             }
             if (currentNetwork() == null) throw java.net.UnknownHostException("Offline")
         }
-        if (activeId == id && resetPending.getAndSet(false)) {
-            rotate(station, "multiple stations failed · full playback reset", full = true)
+        val pending = resetPending.get()
+        if (pending != null && pending.first == id && activeId == id && resetPending.compareAndSet(pending, null)) {
+            rotate(station, pending.second, id = id, full = true)
         }
         val network = connectivity?.activeNetwork
         if (forceNetwork != null && forceNetwork == network && eligibleIpv4(network)) {
@@ -542,7 +608,7 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     private inner class MediaClients {
         val defaultMedia = OkHttpClient.Builder()
             .eventListenerFactory { call ->
-                scanNetworkDiagnostics.listener(call.request().tag(TrafficLabel::class.java))
+                scanNetworkDiagnostics.listener(call.request().tag(TrafficLabel::class.java)?.copy(network = requestNetwork()))
             }
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
         val ipv4Media by lazy {
@@ -609,8 +675,9 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
     fun playbackFormat(id: String): String? {
         val stream = cache.get(key(id))?.stream ?: return null
         val rate = stream.bitrate?.let { " · ${it / 1000} kbps" }.orEmpty()
-        val ranges = audioRangePlan(stream)?.let { "${it.chunkSize / 1024} KiB ranges requested" } ?: "standard HTTP"
-        return "${stream.videoId} · ${stream.clientName} · itag ${stream.itag}$rate · $ranges"
+        if (stream.sabrBootstrap != null) return "${stream.videoId} · ${stream.clientName} · SABR · itag ${stream.itag}$rate"
+        val ranges = audioRangePlan(stream)?.let { "${it.chunkSize / 1024} KiB maximum range" } ?: "standard HTTP"
+        return "${stream.videoId} · ${stream.clientName} · Direct MP4 · itag ${stream.itag}$rate · $ranges"
     }
 
     private fun cached(key: CacheKey, marginMs: Long): ExtractedStream? {
@@ -665,8 +732,20 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
             throw SourceUnavailable("Audio resolution failed (${error.reason.name}).", restricted,
                 error.reason.name in setOf("UNAVAILABLE", "NETWORK")).apply { initCause(error) }
         }
-        if (stream.sabrBootstrap != null || stream.mimeType?.substringBefore(';') != "audio/mp4") {
-            val reason = if (stream.sabrBootstrap != null) "No direct stream (SABR)" else "Unexpected audio type (non-MP4)"
+        val bootstrap = stream.sabrBootstrap
+        if (bootstrap != null) {
+            val server = Uri.parse(bootstrap.serverAbrStreamingUrl)
+            val host = server.host.orEmpty()
+            if (bootstrap.videoId != id || server.scheme != "https" ||
+                !(host == "googlevideo.com" || host.endsWith(".googlevideo.com"))) {
+                throw SourceUnavailable("Unexpected SABR endpoint", true)
+            }
+            if (bootstrap.mimeType?.substringBefore(';') !in setOf("audio/mp4", "audio/webm"))
+                throw SourceUnavailable("Unsupported SABR format", false, incompatible = true)
+            return stream
+        }
+        if (stream.mimeType?.substringBefore(';') != "audio/mp4") {
+            val reason = "Unexpected audio type (non-MP4)"
             throw SourceUnavailable(reason, false, reconnectable = true, incompatible = true)
         }
         val uri = Uri.parse(stream.audioUrl)
@@ -677,10 +756,34 @@ internal class YouTubeClientConnection(private val connectivity: ConnectivityMan
         return stream
     }
 
+    @OptIn(ExperimentalSabrApi::class)
+    fun audioBlocks(source: AudioUrl, startMs: Long) = flow {
+        val setup = source.stream.sabrBootstrap ?: throw IOException("Missing SABR setup")
+        withSession(source.key.ipv4) { current ->
+            SabrAudioStream(current.http, setup, initialPlayerTimeMs = startMs).chunks().collect {
+                emit(AudioBlock(it.data, it.startRange, it.isInitialization))
+            }
+        }
+    }
+
     suspend fun checkTransfer(audio: AudioUrl) {
         retryAddress(audio.key.network, audio.key.ipv4) { ipv4 ->
             val candidate = if (ipv4 == audio.key.ipv4) audio
                 else resolveAudio(audio.key.copy(ipv4 = ipv4), true, 20_000)
+            if (candidate.stream.sabrBootstrap != null) {
+                try {
+                    withTimeoutOrNull(6000L) { audioBlocks(candidate, 0L).verifyMedia() }
+                        ?: throw SocketTimeoutException("SABR verification timed out")
+                    scanNetworkDiagnostics.count("Check SABR audio OK")
+                    return@retryAddress
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    forgetUrl(candidate)
+                    scanNetworkDiagnostics.failure("Check SABR failed")
+                    throw IOException("SABR verification failed", e)
+                }
+            }
             readFirstByte(candidate, ipv4 != audio.key.ipv4)
             scanNetworkDiagnostics.count("Check audio byte OK")
         }

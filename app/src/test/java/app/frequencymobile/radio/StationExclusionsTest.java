@@ -26,7 +26,7 @@ public class StationExclusionsTest {
         StationExclusions.set(prefs, "vc/a", true);
         assertTrue(StationExclusions.contains(prefs, "vc/a"));
         assertFalse(StationExclusions.contains(prefs, "vi/a"));
-        assertEquals(ShuffleScope.ALL, ShuffleScope.stored(prefs));
+        assertEquals(ShuffleScope.SEQUENTIAL, ShuffleScope.stored(prefs));
         assertFalse(data.containsKey(RadioService.FAVOURITES_PLAYBACK));
         StationExclusions.set(prefs, "vc/a", false);
         assertFalse(StationExclusions.contains(prefs, "vc/a"));

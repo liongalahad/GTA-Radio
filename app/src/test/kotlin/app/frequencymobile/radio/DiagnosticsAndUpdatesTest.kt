@@ -20,6 +20,15 @@ class DiagnosticsAndUpdatesTest {
         assertFalse(isNewer("latest", "0.9.7 beta"))
     }
 
+    @Test fun beta11UpgradesBeta10AndRecognisesItsUniversalApk() {
+        val tag = "v0.9.11-beta"
+        val apk = "GTA-Radio-0.9.11-beta-universal.apk"
+        assertTrue(isNewer(tag, "0.9.10 beta"))
+        assertFalse(isNewer(tag, "0.9.11 beta"))
+        assertEquals("https://github.com/liongalahad/GTA-Radio/releases/download/$tag/$apk",
+            releaseLink(tag, listOf(apk, "SHA256SUMS.txt")))
+    }
+
     @Test fun onlyLinkToUnambiguousUniversalApk() {
         val base = "https://github.com/liongalahad/GTA-Radio/releases"
         val tag = "v0.9.6-beta"

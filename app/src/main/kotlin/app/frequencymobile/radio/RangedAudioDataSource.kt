@@ -11,6 +11,12 @@ import java.io.EOFException
 import java.io.IOException
 
 internal data class AudioRangePlan(val length: Long, val chunkSize: Long, val required: Boolean = false) {
+    fun requestSize(targetSeconds: Int): Long = minOf(chunkSize, when {
+        targetSeconds <= 4 -> 64 * 1024L
+        targetSeconds <= 10 -> 128 * 1024L
+        else -> chunkSize
+    })
+
     fun bytesToRead(position: Long, requested: Long): Long =
         (length - position).let { if (requested < 0) it else minOf(it, requested) }
 
@@ -30,7 +36,8 @@ internal data class AudioRangePlan(val length: Long, val chunkSize: Long, val re
 
 /** Exposes the requested byte span as one input while fetching consecutive HTTP ranges. */
 @UnstableApi
-internal class RangedAudioDataSource(private val http: HttpDataSource) : DataSource by http {
+internal class RangedAudioDataSource(private val http: HttpDataSource,
+    private val targetSeconds: () -> Int = { 50 }) : DataSource by http {
     private var request: DataSpec? = null
     private var plan: AudioRangePlan? = null
     private var delivered = 0L
@@ -75,7 +82,7 @@ internal class RangedAudioDataSource(private val http: HttpDataSource) : DataSou
 
     private fun openRange(): Boolean {
         val ranges = checkNotNull(plan)
-        val spec = checkNotNull(request).subrange(delivered, minOf(remaining, ranges.chunkSize))
+        val spec = checkNotNull(request).subrange(delivered, minOf(remaining, ranges.requestSize(targetSeconds())))
         http.open(spec)
         val header = http.responseHeaders.entries.firstOrNull {
             it.key.equals("Content-Range", ignoreCase = true)

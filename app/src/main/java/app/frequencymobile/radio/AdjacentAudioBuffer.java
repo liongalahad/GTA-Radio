@@ -9,7 +9,6 @@ import android.os.SystemClock;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRendererCapabilitiesList;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -67,19 +66,18 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
     private boolean released;
     private boolean speculationEnabled = true;
     final ExoPlayer player;
+    final AdaptiveLoadControl loadControl = new AdaptiveLoadControl();
 
-    AdjacentAudioBuffer(Context context, MediaSource.Factory mediaSources, PlaybackDiagnostics diagnostics,
+    AdjacentAudioBuffer(Context context, RadioDiscovery discovery, PlaybackDiagnostics diagnostics,
             BiConsumer<String, String> onSourceSkipped) {
         this.diagnostics = diagnostics;
+        MediaSource.Factory mediaSources = discovery.mediaSourceFactory(loadControl::seconds);
         this.onSourceSkipped = onSourceSkipped;
         DefaultRenderersFactory rendererFactory = new DefaultRenderersFactory(context);
         renderers = new DefaultRendererCapabilitiesList.Factory(rendererFactory).createRendererCapabilitiesList();
         selector = new DefaultTrackSelector(context);
         DefaultBandwidthMeter bandwidth = DefaultBandwidthMeter.getSingletonInstance(context);
         selector.init(() -> {}, bandwidth);
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 50_000, 350, 4_000)
-                .build();
         playbackThread.start();
         Looper looper = playbackThread.getLooper();
         factory = new PreloadMediaSource.Factory(mediaSources, this, selector, bandwidth,
@@ -99,6 +97,11 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
             return true;
         });
         if (retry) diagnostics.record("Preload", "Session recovered · retrying nearby stations");
+    }
+
+    void setProfile(PreloadPolicy.Profile profile) {
+        loadControl.target.profile(profile);
+        setSpeculationEnabled(profile != PreloadPolicy.Profile.LOW);
     }
 
     void setSpeculationEnabled(boolean enabled) {
@@ -193,6 +196,7 @@ final class AdjacentAudioBuffer implements PreloadMediaSource.PreloadControl {
     }
 
     String setStation(MediaItem item, long positionMs, boolean exactPosition) {
+        loadControl.target.tune();
         Buffer buffer = buffers.remove(item.mediaId);
         PreloadMediaSource previous = playing;
         playing = null;

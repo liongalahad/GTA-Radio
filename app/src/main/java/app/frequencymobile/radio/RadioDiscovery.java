@@ -7,7 +7,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 public interface RadioDiscovery {
-    MediaSource.Factory mediaSourceFactory();
+    default MediaSource.Factory mediaSourceFactory() { return mediaSourceFactory(() -> 50); }
+    MediaSource.Factory mediaSourceFactory(java.util.function.IntSupplier bufferSeconds);
     default boolean ipv4RecoveryPossible() { return false; }
     record Source(String videoId, long durationMs) {}
     record Recording(String videoId, long durationMs, String title) {}
@@ -16,11 +17,10 @@ public interface RadioDiscovery {
     Source checkedSource(String stationId, String videoId);
     ListenableFuture<List<Recording>> recordings(String stationId, Set<String> excluded, boolean includePreferred);
     Set<String> availableStationIds();
-    void requestScan(String preferredGame, Set<String> favourites);
-    void updatePriority(String preferredGame, Set<String> favourites);
+    void requestScan();
     void setInUse(Object owner, boolean inUse);
     int recoveredGeneration();
-    void resetPlaybackSession();
+    void resetPlaybackSession(String videoId, String reason);
     void playbackState(String videoId, boolean playing, boolean loading);
     void warmStationUrls(List<String> videoIds);
     void reassessSource(String stationId, String videoId, Function<Source, ListenableFuture<Boolean>> buffer);
@@ -30,6 +30,7 @@ public interface RadioDiscovery {
     boolean initialScanComplete();
     void addDiscoveryListener(Runnable listener);
     void removeDiscoveryListener(Runnable listener);
+    void preferRecording(String stationId, String videoId);
     void recordPlayback(String stationId, String videoId);
     String playbackFormat(String videoId);
     String discoveryStatus();

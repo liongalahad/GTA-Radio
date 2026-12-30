@@ -16,7 +16,7 @@ internal fun scanFailureAdvice(reason: String, vpn: Boolean, wifi: Boolean, priv
     if ("http 429" in detail) return ScanAdvice.RATE_LIMIT
     val dns = "dns lookup failed" in detail || "unknownhostexception" in detail
     val timeout = "timed out" in detail || "timeout" in detail
-    if (vpn && (dns || timeout || "sabr" in detail || "http 400" in detail)) return ScanAdvice.VPN
+    if (vpn && (dns || timeout)) return ScanAdvice.VPN
     if (privateDns && dns) return ScanAdvice.PRIVATE_DNS
     if (wifi && timeout) return ScanAdvice.WIFI
     return null

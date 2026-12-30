@@ -88,6 +88,30 @@ internal class SourceDirectory(app: Context, private val expected: Set<String>) 
     }
 }
 
+// Try one listed recording per missing station. The scheduler persists the miss before
+// moving on, so a killed process cannot lose the rescue queue or burn a retry twice.
+internal suspend fun checkLead(previous: StationRecord?, cycle: Long, ids: List<String>,
+    now: () -> Long, validate: suspend (String) -> AudioCheck): StationRecord? {
+    if (cycle == 0L || previous?.checkedCycle == cycle || previous?.primary != null) return null
+    val id = ids.firstOrNull { it !in previous?.rejectedIds.orEmpty() } ?: return null
+    val check = validate(id)
+    val time = now()
+    if (check is AudioCheck.Verified) return StationRecord(SourceStatus.AVAILABLE,
+        "Directory audio verified", check.match,
+        alternatives = previous?.alternatives.orEmpty().filterNot { it.video.id == id }.take(3),
+        discoveredAt = time, validatedAt = time)
+    val reason = when (check) {
+        is AudioCheck.Retry -> check.reason
+        is AudioCheck.Ineligible -> check.reason
+        is AudioCheck.Verified -> error("Already verified")
+    }
+    if ("HTTP 429" in reason) throw TemporaryStationCheck(reason)
+    return (previous ?: StationRecord(SourceStatus.UNAVAILABLE, reason)).copy(
+        status = SourceStatus.UNAVAILABLE, reason = reason, primary = null, playedAt = 0, validatedAt = 0,
+        firstMiss = id, firstMissTemporary = check is AudioCheck.Retry,
+        retryAfter = time.coerceAtLeast(1), attempts = 0)
+}
+
 internal suspend fun firstDirectoryMatch(
     ids: List<String>, tried: MutableSet<String>,
     validate: suspend (String) -> AudioCheck,
@@ -98,6 +122,10 @@ internal suspend fun firstDirectoryMatch(
         if (!tried.add(id)) continue
         when (val check = validate(id)) {
             is AudioCheck.Verified -> if (accept(check.match)) return check.match
+            is AudioCheck.Retry -> {
+                if ("HTTP 429" in check.reason) throw TemporaryStationCheck(check.reason)
+                failed(check)
+            }
             else -> failed(check)
         }
     }

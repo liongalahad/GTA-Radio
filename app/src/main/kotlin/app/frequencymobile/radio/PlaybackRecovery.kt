@@ -52,13 +52,18 @@ internal class StationFailures {
 
     fun playing() { previous = null }
 
+    // Share the existing one-minute cooldown with the cross-station safety net.
+    fun retryOriginal(now: Long): Boolean {
+        if (now < resetAllowedAt) return false
+        previous = null
+        resetAllowedAt = now + 60_000L
+        return true
+    }
+
     fun needsReset(station: String, now: Long): Boolean {
         val consecutive = previous != null && previous != station && now - lastFailure in 0L..120_000L
         previous = station
         lastFailure = now
-        if (!consecutive || now < resetAllowedAt) return false
-        previous = null
-        resetAllowedAt = now + 60_000L
-        return true
+        return consecutive && retryOriginal(now)
     }
 }

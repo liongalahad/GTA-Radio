@@ -7,7 +7,7 @@ import org.junit.Test;
 public final class ShuffleScopeTest {
     @Test public void favouritesShuffleNeedsAtLeastOneFavourite() {
         assertEquals(ShuffleScope.FAVOURITES, ShuffleScope.FAVOURITES.withFavourites(true));
-        assertEquals(ShuffleScope.ALL, ShuffleScope.FAVOURITES.withFavourites(false));
+        assertEquals(ShuffleScope.SEQUENTIAL, ShuffleScope.FAVOURITES.withFavourites(false));
     }
 
     @Test public void removingFavouritesPreservesOtherShuffleScopes() {

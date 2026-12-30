@@ -19,7 +19,17 @@ internal data class StationRecord(
     val retryAfter: Long = 0,
     val attempts: Int = 0,
     val rejectedIds: Set<String> = emptySet(),
+    // A single failed lead is not a permanent rejection. Skip it only on the immediate rescue pass.
+    val firstMiss: String? = null,
+    val firstMissTemporary: Boolean = false,
 )
+
+internal fun StationRecord.afterLead() = if (firstMiss == null) this else
+    copy(firstMiss = null, firstMissTemporary = false)
+
+internal fun StationRecord?.lookupExclusions() = this?.rejectedIds.orEmpty().toMutableSet().also { tried ->
+    this?.firstMiss?.let { tried.add(it) }
+}
 
 internal fun StationRecord?.retryCheck(reason: String, cycle: Long, until: Long): StationRecord {
     val count = if (this?.checkedCycle == cycle) attempts + 1 else 1
@@ -31,8 +41,8 @@ internal fun StationRecord.missingSabr() =
     status == SourceStatus.UNAVAILABLE && primary == null && reason.contains("SABR") &&
         !reason.contains("AGE_RESTRICTED") && !reason.contains("HTTP 429")
 
-internal fun SourceCatalogue.sabrRetries(offset: Int = 0): List<String> {
-    val ids = records.filterValues { it.missingSabr() }.keys.toList()
+internal fun SourceCatalogue.sabrRetries(offset: Int = 0, order: Collection<String> = records.keys): List<String> {
+    val ids = order.filter { records[it]?.missingSabr() == true }
     if (ids.isEmpty()) return emptyList()
     val start = offset.mod(ids.size)
     return (ids.drop(start) + ids.take(start)).take(3)
@@ -133,6 +143,7 @@ internal data class SourceCatalogue(
     val lastAttemptFinished: Long = 0,
     val lastSuccessfulCheck: Long = 0,
     val pendingRepairs: Set<String> = emptySet(),
+    val pendingExtras: Set<String> = emptySet(),
 ) {
     fun visibleSource(id: String): RankedSource? =
         records[id]?.takeIf { it.status == SourceStatus.AVAILABLE }?.primary
@@ -142,9 +153,35 @@ internal data class SourceCatalogue(
 
     fun scanProgress(requested: Boolean): ScanProgress? {
         if (!requested || initialComplete && cycle == 0L) return null
-        val checked = if (cycle == 0L) 0 else records.values.count { it.checkedCycle == cycle }
+        val checked = if (cycle == 0L) 0 else records.values.count { it.checkedCycle == cycle && it.firstMiss == null }
         return ScanProgress(checked, visibleStationIds().size)
     }
 }
 
 internal data class ScanProgress(val checked: Int, val available: Int)
+
+internal fun ambiguousResult(candidates: List<RankedSource>, transient: String?, now: Long,
+    excluded: Set<String>): StationRecord {
+    if (transient != null) throw TemporaryStationCheck("Directory: $transient · Ambiguous matches")
+    return StationRecord(SourceStatus.UNAVAILABLE, "Ambiguous matches", alternatives = candidates.take(3),
+        discoveredAt = now, rejectedIds = excluded)
+}
+
+internal fun StationRecord.closerVerified(station: MasterStation, candidate: RankedSource, now: Long): StationRecord {
+    val existing = primary ?: return this
+    if (status != SourceStatus.AVAILABLE || candidate.video.id in rejectedIds ||
+        station.gap(candidate) >= station.gap(existing)) return this
+    return copy(primary = candidate, reason = "Closer duration verified",
+        alternatives = (listOf(existing) + alternatives).filterNot { it.video.id == candidate.video.id }
+            .distinctBy { it.video.id }.take(6), playedAt = 0, validatedAt = now, retryAfter = 0, attempts = 0)
+}
+
+// Only validated candidates can promote a different default. Pins live outside this table.
+internal fun StationRecord.withVerifiedExtra(station: MasterStation, match: RankedSource, now: Long): StationRecord {
+    val current = primary ?: return this
+    if (status != SourceStatus.AVAILABLE || retryAfter != 0L || match.video.id == current.video.id ||
+        match.video.id in rejectedIds) return this
+    val promoted = closerVerified(station, match, now)
+    if (promoted !== this) return promoted
+    return copy(alternatives = (listOf(match) + alternatives).distinctBy { it.video.id }.take(6))
+}

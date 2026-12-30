@@ -5,11 +5,26 @@ import android.os.Process
 import android.os.SystemClock
 import java.util.Locale
 
-internal enum class TrafficKind { PLAYBACK, PRELOAD, VERIFICATION, METADATA }
-internal data class TrafficLabel(val kind: TrafficKind, val retry: Boolean = false)
+internal enum class TrafficKind { PLAYBACK, PRELOAD, VERIFICATION, METADATA, SABR }
+internal enum class UsageNetwork { WIFI, MOBILE, OTHER }
+
+internal fun usageNetwork(wifi: Boolean, cellular: Boolean) = when {
+    wifi && !cellular -> UsageNetwork.WIFI
+    cellular && !wifi -> UsageNetwork.MOBILE
+    else -> UsageNetwork.OTHER
+}
+
+// Only the shared client goes through this classifier. Direct MP4 has its own tagged client.
+internal fun sharedTraffic(host: String) =
+    if (host == "googlevideo.com" || host.endsWith(".googlevideo.com")) TrafficKind.SABR
+    else TrafficKind.METADATA
+
+internal data class TrafficLabel(val kind: TrafficKind, val retry: Boolean = false,
+    val network: UsageNetwork = UsageNetwork.OTHER)
 
 internal class TrafficTotals {
     private val bytes = LongArray(TrafficKind.entries.size)
+    private val networks = LongArray(UsageNetwork.entries.size)
     private var failedBytes = 0L
     private var retryBytes = 0L
     private var failures = 0L
@@ -17,6 +32,7 @@ internal class TrafficTotals {
     @Synchronized fun received(label: TrafficLabel, count: Long, failed: Boolean) {
         if (count <= 0) return
         bytes[label.kind.ordinal] += count
+        networks[label.network.ordinal] += count
         if (failed) failedBytes += count
         if (label.retry) retryBytes += count
     }
@@ -25,8 +41,10 @@ internal class TrafficTotals {
 
     @Synchronized fun report(): String =
         "HTTP response data (completed/closed bodies):\n" +
-            "Playback ${mb(bytes[TrafficKind.PLAYBACK.ordinal])} · Preload ${mb(bytes[TrafficKind.PRELOAD.ordinal])}\n" +
-            "Scan/verification audio ${mb(bytes[TrafficKind.VERIFICATION.ordinal])} · Shared YouTube metadata ${mb(bytes[TrafficKind.METADATA.ordinal])}\n" +
+            "By network at request start · Wi-Fi ${mb(networks[UsageNetwork.WIFI.ordinal])} · Mobile ${mb(networks[UsageNetwork.MOBILE.ordinal])} · Other/unknown ${mb(networks[UsageNetwork.OTHER.ordinal])}\n" +
+            "Direct MP4 · Playback ${mb(bytes[TrafficKind.PLAYBACK.ordinal])} · Preload ${mb(bytes[TrafficKind.PRELOAD.ordinal])}\n" +
+            "Scan/verification audio ${mb(bytes[TrafficKind.VERIFICATION.ordinal])}\n" +
+            "SABR audio (all uses) ${mb(bytes[TrafficKind.SABR.ordinal])} · Shared YouTube metadata ${mb(bytes[TrafficKind.METADATA.ordinal])}\n" +
             "Accounted HTTP ${mb(bytes.sum())} · HTTP/I/O failures $failures\n" +
             "Error-response data ${mb(failedBytes)} · Explicit audio retries ${mb(retryBytes)} (included above)"
 }
@@ -107,7 +125,7 @@ internal object DataUsage {
         val total = if (started > 0 && start != null && reading != null && reading >= start)
             reading - start else null
         return "Data usage · app session (all networks)\n" +
-            "Session ${duration / 60_000} min · Listening ${active.durationMs / 60_000} min\n" +
+            "Session ${duration / 60_000} min ${duration / 1000 % 60} s · Listening ${active.durationMs / 60_000} min ${active.durationMs / 1000 % 60} s\n" +
             "Android UID total ${total?.let(::mb) ?: "unavailable"}\n" +
             "While playing: ${active.bytes?.let(::mb) ?: "unavailable"} · ${hourlyRate(active.bytes, active.durationMs)}\n" +
             "Session total per listening hour: ${hourlyRate(total, active.durationMs)} (includes tuning, scanning and idle traffic)\n" +
