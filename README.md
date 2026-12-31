@@ -11,7 +11,8 @@ With **Android Auto**, you can tune in from your car’s display and bring the G
 ## Find your station
 
 - **Browse by game.** Tap the station order button to cycle through Sequential, Shuffle all games, Shuffle current game (1) and Shuffle favourites (♥). The mode briefly appears below the controls. Next uses the selected mode on the phone and in Android Auto. In shuffle modes, Previous retraces stations heard during this session. The Carousel and Radio Wheel animations reverse when you go back, including across games.
-- **Make it your radio.** Save favourites, choose from Classic radio, Modern, Synthpop, Carousel and Radio Wheel player styles, and pick your tuning sound. In Settings, Player background defaults to Moving. Fixed keeps one still image per game across all five skins.
+- **Sort games by release year.** Games open newest first. Tap **Newest first** to see the oldest games first, then tap again to reverse it. The game picker and Android Auto follow this choice. It has no effect on the scan or station order.
+- **Make it your radio.** Save favourites, choose from Carousel (default), Radio Wheel, Synthpop, Classic radio and Modern player styles, and pick your tuning sound. In Settings, Player background defaults to Moving. Fixed keeps one still image per game across all five skins.
 - **Skip stations or entire games.** Long-press to exclude them from playback and Favourites. Tap a grey icon to restore it. Restoring a game preserves individual exclusions.
 - **Control data use.** Choose High, Balanced or Low separately for Wi-Fi and mobile data in Settings.
 - **Take it for a drive.** Keep listening in the background or use Android Auto to browse games and favourites from the car display.

@@ -8,7 +8,7 @@ import android.view.View;
 
 final class RadioGraphic extends View {
     enum Icon { DOWN, PLAY, PAUSE, PREVIOUS, NEXT, HEART, HEART_FILLED, GRID, UP, CLOSE, CHECK, SHUFFLE,
-        SETTINGS, BACK, GAMEPAD, LEVELS }
+        SETTINGS, BACK, GAMEPAD, LEVELS, SORT_GAMES }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Icon icon;
@@ -48,6 +48,14 @@ final class RadioGraphic extends View {
         paint.setStyle(Paint.Style.STROKE);
         Path path = new Path();
         switch (icon) {
+            case SORT_GAMES -> {
+                canvas.drawLine(6, 4, 6, 20, paint);
+                canvas.drawLine(2.5f, 16, 6, 20, paint);
+                canvas.drawLine(9.5f, 16, 6, 20, paint);
+                canvas.drawLine(13, 6, 21, 6, paint);
+                canvas.drawLine(13, 12, 18.5f, 12, paint);
+                canvas.drawLine(13, 18, 16, 18, paint);
+            }
             case SETTINGS -> {
                 canvas.drawCircle(12, 12, 3, paint);
                 for (int tooth = 0; tooth < 8; tooth++) {

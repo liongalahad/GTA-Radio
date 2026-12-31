@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 final class Catalog {
+    static final String OLDEST_FIRST = "games_oldest_first";
     static final String DEFAULT_GAME = "vc";
     static final String DEFAULT_STATION = "vc/flash-fm";
 
@@ -137,10 +138,22 @@ final class Catalog {
                 .collect(java.util.stream.Collectors.toList());
     }
 
+    boolean oldestFirst() {
+        return preferences.getBoolean(OLDEST_FIRST, false);
+    }
+
+    void toggleGameOrder() {
+        preferences.edit().putBoolean(OLDEST_FIRST, !oldestFirst()).apply();
+    }
+
     List<Game> availableGames() {
         var available = discovery.availableStationIds();
-        return games.stream().filter(game -> game.stations.stream()
+        List<Game> entries = games.stream().filter(game -> game.stations.stream()
                 .anyMatch(station -> available.contains(station.id))).collect(java.util.stream.Collectors.toList());
+        // The catalogue breaks ties for releases in the same year. Keep scan and playback order intact.
+        entries.sort(java.util.Comparator.comparingInt(game -> game.year));
+        if (!oldestFirst()) java.util.Collections.reverse(entries);
+        return entries;
     }
 
     Station adjacent(Station current, int direction) {

@@ -820,6 +820,9 @@ public final class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
             actions.addView(heading, space);
         }
+        if (browsingGames && !shownAvailable.isEmpty()) {
+            actions.addView(gameSortButton(false), new LinearLayout.LayoutParams(WRAP, dp(48)));
+        }
         actions.addView(iconButton(SETTINGS, WARM_TEXT, "Settings", this::showSettings, 0, 12),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(actions, new LinearLayout.LayoutParams(MATCH, dp(stationsPage ? 50 : 62)));
@@ -846,6 +849,48 @@ public final class MainActivity extends Activity {
         summary.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
         bindGameOptions(summary, game);
         header.addView(summary, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private View gameSortButton(boolean picker) {
+        boolean compact = picker || getResources().getConfiguration().screenWidthDp < 350
+                || getResources().getConfiguration().fontScale > 1.25f;
+        LinearLayout button = horizontal();
+        button.setGravity(Gravity.CENTER);
+        button.setMinimumWidth(dp(48));
+        LinearLayout chip = horizontal();
+        chip.setPaddingRelative(dp(10), 0, dp(10), 0);
+        RadioGraphic icon = new RadioGraphic(this, SORT_GAMES, picker ? ICE : CORAL, 19);
+        chip.addView(icon, new LinearLayout.LayoutParams(dp(20), MATCH));
+        TextView label = text("", 13, WARM_TEXT, true);
+        if (!compact) {
+            chip.setBackground(background(GALLERY_PANEL, 18, GALLERY_EDGE));
+            label.setPaddingRelative(dp(6), 0, dp(2), 0);
+            chip.addView(label);
+        }
+        button.addView(chip, new LinearLayout.LayoutParams(WRAP, dp(36)));
+        Runnable reflectOrder = () -> {
+            boolean oldest = catalog.oldestFirst();
+            icon.setScaleY(oldest ? -1 : 1);
+            String order = getString(oldest ? R.string.games_oldest : R.string.games_newest);
+            label.setText(order);
+            String description = getString(R.string.games_sort, order,
+                    getString(oldest ? R.string.games_newest : R.string.games_oldest));
+            button.setContentDescription(description);
+            button.setTooltipText(description);
+        };
+        clickable(button, "", () -> {
+            catalog.toggleGameOrder();
+            gamesScroll = 0;
+            if (picker) {
+                reflectOrder.run();
+                renderGamePicker(0);
+            } else {
+                renderContent(0);
+                updatePlayback();
+            }
+        }, 0, 18, 0);
+        reflectOrder.run();
+        return button;
     }
 
     private void renderGames(boolean restoring) {
@@ -1734,6 +1779,7 @@ public final class MainActivity extends Activity {
         LinearLayout heading = horizontal();
         heading.addView(text("Choose a game", 24, TEXT, true),
                 new LinearLayout.LayoutParams(0, WRAP, 1));
+        heading.addView(gameSortButton(true), new LinearLayout.LayoutParams(dp(48), dp(48)));
         heading.addView(iconButton(CLOSE, TEXT, "Close game picker", () -> openDialog.dismiss(), 0, 22),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         sheet.addView(heading);
@@ -1749,8 +1795,11 @@ public final class MainActivity extends Activity {
     }
 
     private void renderGamePicker() {
+        renderGamePicker(gamePickerScroll.getScrollY());
+    }
+
+    private void renderGamePicker(int position) {
         ScrollView picker = gamePickerScroll;
-        int position = picker.getScrollY();
         LinearLayout list = (LinearLayout) picker.getChildAt(0);
         list.removeAllViews();
         for (Catalog.Game entry : catalog.availableGames()) {

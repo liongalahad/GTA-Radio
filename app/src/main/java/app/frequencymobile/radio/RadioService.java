@@ -244,6 +244,8 @@ public final class RadioService extends MediaLibraryService {
                 handler.removeCallbacks(refreshAudio);
                 refreshAudioBuffers();
             }
+        } else if (Catalog.OLDEST_FIRST.equals(key)) {
+            notifyBrowseSize(RadioLibrary.GAMES);
         } else if (FAVOURITES_KEY.equals(key)) {
             notifyBrowseSize(RadioLibrary.FAVOURITES);
             updateCarButtons();

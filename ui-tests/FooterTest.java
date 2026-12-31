@@ -37,6 +37,10 @@ public class FooterTest {
  }
  @Before public void prepare()throws Exception{
    Application app=RuntimeEnvironment.getApplication();
+   // Each simulated app owns its preferences. Do not retain a catalogue from a previous activity sandbox.
+   Field instance=Catalog.class.getDeclaredField("instance");
+   instance.setAccessible(true);
+   instance.set(null,null);
    catalog=Catalog.get(app);
    prefs=app.getSharedPreferences(RadioService.PREFS,0);
    prefs.edit().clear().putString("game",catalog.games.get(0).id).putStringSet(RadioService.FAVOURITES_KEY,Set.of(catalog.stations.get(0).id)).commit();
@@ -327,6 +331,71 @@ public class FooterTest {
     }
     app.playbackState(null,false,false);
  }
+ @Test public void newDefaultsAndSavedSkins() {
+    assertArrayEquals(new NowPlayingSkin[]{NowPlayingSkin.CAROUSEL, NowPlayingSkin.WHEEL,
+        NowPlayingSkin.SYNTHPOP, NowPlayingSkin.RETRO, NowPlayingSkin.MODERN},NowPlayingSkin.values());
+    assertSame(NowPlayingSkin.CAROUSEL,NowPlayingSkin.selected(prefs));
+    assertSame(BackgroundMode.MOVING,BackgroundMode.selected(prefs));
+    BackgroundMode.FIXED.save(prefs);
+    for (var skin : NowPlayingSkin.values()) {
+        skin.save(prefs);
+        assertSame(skin,NowPlayingSkin.selected(prefs));
+        assertSame(BackgroundMode.FIXED,BackgroundMode.selected(prefs));
+    }
+ }
+
+ @Test public void gameSortAcrossGalleryPickerAndCar() throws Exception {
+    var master = new ArrayList<>(catalog.games);
+    var stations = new ArrayList<>(catalog.stations);
+    var newest = new ArrayList<>(master);
+    Collections.reverse(newest);
+    assertEquals(newest,catalog.availableGames());
+    assertEquals("vi",newest.get(0).id);
+    assertEquals("gta1",master.get(0).id);
+    put(a,"browsingGames",true);
+    put(a,"browsingFavourites",false);
+    Method draw=MainActivity.class.getDeclaredMethod("renderContent",int.class);
+    draw.setAccessible(true);
+    draw.invoke(a,0);
+    idle(25);
+    var root=(View)get(a,"root"); layout(root);
+    var cards=(List<?>)get(a,"visibleGameCards");
+    assertSame(newest.get(0),get(cards.get(0),"entry"));
+    var label=(TextView)named(root,a.getString(R.string.games_newest));
+    assertNotNull(label);
+    assertEquals(0,label.getLayout().getEllipsisCount(0));
+    render(root,"games-descending");
+    var button=(View)label.getParent().getParent();
+    assertTrue(button.getHeight()>=48*a.getResources().getDisplayMetrics().density);
+    assertTrue(button.performClick()); idle(30); layout(root);
+    assertEquals(master,catalog.availableGames());
+    assertSame(master.get(0),get(cards.get(0),"entry"));
+    assertNotNull(named(root,a.getString(R.string.games_oldest)));
+    assertTrue(prefs.getBoolean(Catalog.OLDEST_FIRST,false));
+    assertTrue(Catalog.get(a).oldestFirst());
+    render(root,"games-ascending");
+    var library=new RadioLibrary(a,catalog);
+    assertEquals(RadioLibrary.GAME_PREFIX+master.get(0).id,
+        library.children(RadioLibrary.GAMES,Set.of()).get(0).mediaId);
+    // The original-layout picker shares the saved direction. Toggling also reorders car browsing.
+    Object original=get(a,"game");
+    call(a,"showGamePicker");idle(30);
+    ScrollView picker=(ScrollView)get(a,"gamePickerScroll");
+    LinearLayout heading=(LinearLayout)((ViewGroup)picker.getParent()).getChildAt(0);
+    View sort=heading.getChildAt(1);
+    assertTrue(sort.getContentDescription().toString().contains(a.getString(R.string.games_oldest)));
+    assertNotNull(named(picker,master.get(0).name));
+    assertTrue(sort.performClick());idle(20);
+    assertTrue(sort.getContentDescription().toString().contains(a.getString(R.string.games_newest)));
+    assertEquals(newest,catalog.availableGames());
+    assertEquals(RadioLibrary.GAME_PREFIX+newest.get(0).id,
+        library.children(RadioLibrary.GAMES,Set.of()).get(0).mediaId);
+    assertSame(original,get(a,"game"));
+    assertEquals(master,catalog.games);
+    assertEquals(stations,catalog.stations);
+    ((Dialog)get(a,"openDialog")).dismiss();
+ }
+
  @Test public void reverseSweepMirrorsForwardAndCleansUpAcrossGames() throws Exception {
     var from=catalog.games.get(0).stations;
     var to=catalog.games.get(1).stations;

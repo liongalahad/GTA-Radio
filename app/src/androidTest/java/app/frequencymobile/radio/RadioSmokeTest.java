@@ -75,7 +75,8 @@ public final class RadioSmokeTest extends Instrumentation {
         target.deleteSharedPreferences(name);
         var prefs = target.getSharedPreferences(name, Context.MODE_PRIVATE);
         try {
-            check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.SYNTHPOP, "Fresh install uses Synthpop");
+            check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.CAROUSEL, "Fresh install uses Carousel");
+            check(BackgroundMode.selected(prefs) == BackgroundMode.MOVING, "Moving backgrounds by default");
             prefs.edit().putBoolean("retro_radio_skin", false).apply();
             check(NowPlayingSkin.selected(prefs) == NowPlayingSkin.MODERN, "Preserve legacy Modern selection");
             prefs.edit().putBoolean("retro_radio_skin", true).apply();

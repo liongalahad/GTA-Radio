@@ -11,4 +11,7 @@
     <string name="skin_synthpop">Synthpop</string>
     <string name="skin_carousel">Carousel</string>
     <string name="skin_wheel">Radio Wheel</string>
+    <string name="games_newest">Newest first</string>
+    <string name="games_oldest">Oldest first</string>
+    <string name="games_sort">Games by release year, %1$s. Switch to %2$s</string>
 </resources>
